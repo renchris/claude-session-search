@@ -324,7 +324,6 @@ help_section() {
 }
 
 @test "repo plist parses" {
-    skip "config plist :11 has a bare & (invalid XML); decision C18 open"
     python3 -I -c 'import plistlib,sys; plistlib.load(open(sys.argv[1],"rb"))' \
         "$REPO/config/com.claude.session-search-backfill.plist"
 }

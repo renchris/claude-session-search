@@ -7,3 +7,9 @@ __pycache__/
 *.pyc
 .DS_Store
 .python-deps/
+
+# Shared agent tooling. The global gitignore excludes .claude/; track only commands, so local
+# settings and workspaces (.claude/tmp/) stay untracked.
+!.claude/
+.claude/*
+!.claude/commands/

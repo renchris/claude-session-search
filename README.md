@@ -31,7 +31,7 @@ $ claude-search "rum latency"
 
 > Notice `rum` matched sessions about *monitoring* and *CloudWatch* — the query expanded through a synonym table before it ever hit the index. [See how](#see-exactly-why-every-result-ranked-where-it-did)
 
-**Everything stays on your machine.** Your sessions and the search index never leave it — the only network call is the optional Haiku tagging and query-expansion, and only when you set your own `ANTHROPIC_API_KEY`. With a key set, a search with few local matches sends the query to api.anthropic.com, including while you type in the `--fzf` picker; `--no-llm` or `SESSION_SEARCH_NO_LLM=1` stops that. The tagger sends session summaries and the start of the first prompt, and says so on stderr; `--regex-only` keeps it local.
+**Everything stays on your machine.** Your sessions and the search index never leave it — the only network call is the optional Haiku tagging and query-expansion, and only when you set your own `ANTHROPIC_API_KEY`. With a key set, a search with few local matches sends the query to api.anthropic.com, including the `--fzf` picker's initial query (the as-you-type refresh never calls the API); `--no-llm` or `SESSION_SEARCH_NO_LLM=1` stops that. The tagger sends session summaries and the start of the first prompt, and says so on stderr; `--regex-only` keeps it local.
 
 ---
 

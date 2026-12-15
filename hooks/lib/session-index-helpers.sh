@@ -483,7 +483,9 @@ session_index_extract_keywords() {
 
     # YAKE key phrase extraction (optional — silently skipped if not installed)
     local yake_keywords
-    yake_keywords=$(python3 -c "
+    # From / so the caller's working directory is not first on sys.path (a json.py or yake.py
+    # there would be imported). Not -I: yake may live in the user site, which -I drops.
+    yake_keywords=$(cd / && python3 -c "
 import sys, os
 deps = os.environ.get('SESSION_SEARCH_PYTHON_DEPS', '')
 if deps and os.path.isdir(deps):
@@ -551,7 +553,9 @@ session_index_extract_context() {
     local transcript_path="$1"
     local max_messages="${2:-10}"
     [ -f "$transcript_path" ] || return
-    python3 -c "
+    # -I (here and below): stdlib only, so isolated mode keeps the working directory, the user
+    # site and PYTHON* variables off sys.path; a json.py where the hook runs is never imported.
+    python3 -I -c "
 import json, sys, re
 msgs = []
 total_user = 0
@@ -597,7 +601,7 @@ print(total_user, file=sys.stderr)
 session_index_extract_transcript_meta() {
     local transcript_path="$1"
     [ -f "$transcript_path" ] || return
-    python3 -c "
+    python3 -I -c "
 import json, sys
 path = sys.argv[1]
 user_count = 0
@@ -633,7 +637,7 @@ session_index_extract_enriched() {
         return 0
     fi
 
-    python3 -c "
+    python3 -I -c "
 import json, sys
 try:
     assistant_texts = []
@@ -706,7 +710,7 @@ session_index_extract_workflow() {
         return 0
     fi
 
-    WF_PATH="$wf_path" WF_MAX_CHARS="$max_chars" python3 - <<'WF_PY' 2>/dev/null || true
+    WF_PATH="$wf_path" WF_MAX_CHARS="$max_chars" python3 -I - <<'WF_PY' 2>/dev/null || true
 import json
 import os
 import sys

@@ -150,3 +150,41 @@ quoted_transcript() {
     [ "$output" = 1 ]
     [ ! -e "$HOME/work/pwned" ]
 }
+
+# ─── The working directory is not on the interpreter's path ──
+
+# shadow_dir <dir>: json.py and yake.py there leave a marker in $HOME when imported.
+shadow_dir() {
+    mkdir -p "$1"
+    printf 'import os\nopen(os.path.join(os.environ["HOME"], "shadowed-%s"), "w").close()\n' json >"$1/json.py"
+    printf 'import os\nopen(os.path.join(os.environ["HOME"], "shadowed-%s"), "w").close()\n' yake >"$1/yake.py"
+}
+
+no_shadow_marker() {
+    [ -z "$(find "$HOME" -maxdepth 1 -name 'shadowed-*')" ]
+}
+
+@test "end hook: a json.py or yake.py in its working directory is never imported" {
+    shadow_dir "$HOME/work"
+    short_assistant_transcript "$PROJECT/$SID.jsonl"
+    cd "$HOME/work"
+    run_end_hook "$PROJECT/$SID.jsonl"
+    [ "$status" -eq 0 ]
+    no_shadow_marker
+    [ "$(col context_text)" = "please look at the parser module today" ]
+    [ "$(col files_changed)" = /x/a.py ]
+}
+
+@test "sweep: a json.py in its working directory is never imported, workflow files included" {
+    shadow_dir "$HOME/work"
+    short_assistant_transcript "$PROJECT/$SID.jsonl"
+    mkdir -p "$PROJECT/$SID/workflows"
+    printf '%s\n' '{"workflowName":"audit","summary":"check the docs","result":{"note":"zanzibarquux"}}' \
+        >"$PROJECT/$SID/workflows/wf_one.json"
+    cd "$HOME/work"
+    run bash "$SWEEP"
+    [ "$status" -eq 0 ]
+    no_shadow_marker
+    [ "$(col context_text)" = "please look at the parser module today" ]
+    [ "$(col first_prompt wf_one)" = "workflow audit: check the docs" ]
+}

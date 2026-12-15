@@ -197,6 +197,95 @@ class BeforeOnItsOwn(PipelineCase):
         self.assertEqual(self.pipeline.search("rum", date_after="2999-01-01"), [])
 
 
+class DottedTerms(PipelineCase):
+    """A term with a dot in it (a filename, a hostname) is one FTS5 string, not a syntax error."""
+
+    def add_session(self, session_id: str, summary: str) -> None:
+        conn = sqlite3.connect(self.db)
+        try:
+            conn.execute(
+                "INSERT INTO sessions (session_id, project_path, project_name, summary,"
+                " created_at, modified_at, message_count, indexed_at)"
+                " VALUES (?, '/p', 'p', ?, '2026-01-01T00:00:00Z',"
+                " '2026-01-01T00:00:00Z', 10, '2026-01-01T00:00:00Z')",
+                (session_id, summary),
+            )
+            conn.execute(
+                "INSERT INTO sessions_fts (session_id, summary) VALUES (?, ?)",
+                (session_id, summary),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def test_a_filename_finds_its_session(self) -> None:
+        self.add_session("dotted-1", "Registered the hook in settings.json")
+        found = [r["session_id"] for r in self.pipeline.search("settings.json")]
+        self.assertEqual(found, ["dotted-1"])
+
+    def test_a_dotted_synonym_keeps_every_strategy_valid(self) -> None:
+        # One matching session keeps every strategy sparse, so each of them runs.
+        self.add_session("dotted-2", "Shipped the deploy pipeline to fly.io")
+        self.sql("INSERT INTO synonyms (term, expansion) VALUES ('deploy', 'fly.io')")
+        ran: list[tuple[str, int]] = []
+        real = self.pipeline._execute_query
+
+        def record(fts_query: str, *args: Any) -> list[dict]:
+            # Compile it directly too: _execute_query alone would swallow a syntax error as [].
+            self.pipeline._connect().execute(
+                "SELECT COUNT(*) FROM sessions_fts WHERE sessions_fts MATCH ?",
+                (fts_query,),
+            ).fetchone()
+            rows = real(fts_query, *args)
+            ran.append((fts_query, len(rows)))
+            return rows
+
+        with mock.patch.object(self.pipeline, "_execute_query", side_effect=record):
+            results = self.pipeline.search("deploy")
+        self.assertIn("dotted-2", [r["session_id"] for r in results])
+        dotted = [(q, n) for q, n in ran if "fly.io" in q]
+        self.assertTrue(dotted, "a strategy carries the dotted synonym")
+        for fts_query, count in dotted:
+            with self.subTest(fts_query):
+                self.assertGreaterEqual(count, 1)
+        self.assertIn('"fly.io"*', ran[-1][0])
+
+    def recorded_queries(self, run: Any) -> list[str]:
+        """Every FTS5 query run makes, each compiled on its own so a syntax error raises."""
+        ran: list[str] = []
+        real = self.pipeline._execute_query
+
+        def record(fts_query: str, *args: Any) -> list[dict]:
+            self.pipeline._connect().execute(
+                "SELECT COUNT(*) FROM sessions_fts WHERE sessions_fts MATCH ?",
+                (fts_query,),
+            ).fetchone()
+            ran.append(fts_query)
+            return real(fts_query, *args)
+
+        with mock.patch.object(self.pipeline, "_execute_query", side_effect=record):
+            run()
+        return ran
+
+    def test_a_term_with_a_quote_is_a_literal_in_every_strategy(self) -> None:
+        tokens = ['"alpha', 'beta" OR "gamma', "slide out"]
+        self.pipeline._original_tokens = tokens
+        ran = self.recorded_queries(
+            lambda: self.pipeline._progressive_search(tokens, 5, None, None)
+        )
+        self.assertIn('NEAR("""alpha" "beta"" OR ""gamma" "slide out", 5)', ran)
+        self.assertIn('"""alpha" AND "beta"" OR ""gamma" AND "slide out"', ran)
+
+    def test_quotes_in_the_query_do_not_reach_fts5_as_syntax(self) -> None:
+        self.add_session("quoted-1", "alpha and beta together")
+        for query in ('"alpha', 'alpha" OR "beta'):
+            with self.subTest(query):
+                ran = self.recorded_queries(lambda: self.pipeline.search(query))
+                self.assertTrue(ran)
+                for fts_query in ran:
+                    self.assertNotIn('" OR "', fts_query)
+
+
 class ResultCache(PipelineCase):
     def setUp(self) -> None:
         super().setUp()

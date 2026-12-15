@@ -976,19 +976,24 @@ def fuzzy_correct(tokens, known_terms):
 
 # ─── FTS5 Query Builder ──────────────────────────────────
 
+# FTS5 takes a bare term only if every character is a letter, digit, "_" or non-ASCII, and the
+# term is not one of its operators; anything else (a dot, a space, a slash) is a syntax error.
+_FTS5_BAREWORD = re.compile("[A-Za-z0-9_\u0080-\U0010ffff]+")
+_FTS5_OPERATORS = frozenset({"AND", "OR", "NOT", "NEAR"})
+
+
+def fts5_term(token: str) -> str:
+    """One query term in FTS5 syntax: a bareword as is, anything else as a "..." string."""
+    if _FTS5_BAREWORD.fullmatch(token) and token not in _FTS5_OPERATORS:
+        return token
+    return '"' + token.replace('"', '""') + '"'
+
+
 def build_fts5_query(tokens):
     """Build FTS5 MATCH query from tokens."""
     if not tokens:
         return None
-    # Escape FTS5 special chars
-    safe = []
-    for t in tokens:
-        t = t.replace('"', '""')
-        if " " in t:
-            safe.append(f'"{t}"')
-        else:
-            safe.append(t)
-    return " OR ".join(safe)
+    return " OR ".join(fts5_term(t) for t in tokens)
 
 
 # ─── Recency Boost ───────────────────────────────────────
@@ -1188,7 +1193,8 @@ class QueryPipeline:
 
         # Store original query tokens (pre-expansion) for NEAR matching.
         # Split hyphens here too — FTS5 treats "-" as NOT operator in queries.
-        # Convert compound terms to quoted adjacency phrases (e.g. "slide-out" → '"slide out"')
+        # Convert compound terms to adjacency phrases (e.g. "slide-out" → "slide out"), which the
+        # strategies quote like every other term.
         near_tokens = []
         for t in compound_tokens:
             if t in effective_stops:
@@ -1196,8 +1202,8 @@ class QueryPipeline:
             if "-" in t:
                 parts = [p for p in t.split("-") if p]
                 if len(parts) >= 2:
-                    # Use quoted phrase so NEAR matches the compound as a unit
-                    near_tokens.append('"' + " ".join(parts) + '"')
+                    # A phrase, so NEAR matches the compound as a unit
+                    near_tokens.append(" ".join(parts))
                 elif parts:
                     near_tokens.extend(parts)
             else:
@@ -1287,7 +1293,7 @@ class QueryPipeline:
         if len(orig) > 1:
             _quoted = []
             for tok in orig:
-                _quoted.append(tok if tok.startswith('"') else f'"{tok}"')
+                _quoted.append('"' + tok.replace('"', '""') + '"')
             _near_query = "NEAR({}, 5)".format(" ".join(_quoted))
         else:
             _near_query = None
@@ -1304,14 +1310,15 @@ class QueryPipeline:
             # 0. NEAR proximity match (original terms within 5 words of each other)
             lambda t: _near_query,
             # 1. AND match on user's original terms only (not synonym expansions)
-            # orig tokens may be pre-quoted (e.g. '"slide out"') from hyphen compounds
-            lambda t: " AND ".join(tok if tok.startswith('"') else (f'"{tok}"' if " " in tok else tok) for tok in orig) if orig else None,
+            # orig tokens may be phrases (e.g. "slide out") from hyphen compounds
+            lambda t: " AND ".join(fts5_term(tok) for tok in orig) if orig else None,
             # 2. OR match
             lambda t: build_fts5_query(t),
             # 3. Core terms only (drop expansions, keep first N originals)
             lambda t: build_fts5_query(t[:max(2, len(t) // 2)]),
             # 4. Prefix match on each term
-            lambda t: " OR ".join(f"{tok}*" for tok in t if " " not in tok),
+            # A string takes the prefix star outside its quotes: "fly.io"*
+            lambda t: " OR ".join(f"{fts5_term(tok)}*" for tok in t if " " not in tok),
         ]
 
         best_results = []

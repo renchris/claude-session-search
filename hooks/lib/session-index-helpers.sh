@@ -404,6 +404,10 @@ session_index_upsert() {
     local search_aliases="${17:-}"
     local now
     now=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+    # The one column pasted into the SQL unquoted, so it gets there only as digits.
+    case "$message_count" in
+        '' | *[!0-9]*) message_count=0 ;;
+    esac
 
     session_index_sql <<SQL
 INSERT INTO sessions (session_id, project_path, project_name, summary, first_prompt,
@@ -519,6 +523,10 @@ session_index_project_name() {
 }
 
 # ─── Lookup sessions-index.json ───────────────────────────
+# Output: six lines, one field each: summary, firstPrompt, gitBranch, created, modified,
+# messageCount. A line break inside a field becomes a space. Lines, not tabs: `IFS=$'\t' read`
+# collapses an empty field (tab is IFS whitespace) and a tab inside a field shifts the rest.
+# Read it with one `IFS= read -r` per field.
 
 session_index_lookup_sessions_index() {
     local project_dir="$1"
@@ -530,10 +538,10 @@ session_index_lookup_sessions_index() {
     fi
 
     jq -r --arg sid "$session_id" '
-        .entries[] | select(.sessionId == $sid) |
-        [.summary // "", .firstPrompt // "", .gitBranch // "",
-         .created // "", .modified // "", (.messageCount // 0 | tostring)] |
-        join("\t")
+        first(.entries[] | select(.sessionId == $sid)) |
+        (.summary // "", .firstPrompt // "", .gitBranch // "",
+         .created // "", .modified // "", (.messageCount // 0)) |
+        tostring | gsub("[\\r\\n]"; " ")
     ' "$index_file" 2>/dev/null
 }
 
@@ -606,20 +614,22 @@ print(user_count)
 
 # ─── Extract Enriched Data from Transcript ─────────────────
 # Extracts assistant text, file paths, and commands from transcript JSONL.
-# Output: tab-separated assistant_text\tfiles_changed\tcommands_run
+# Output: three lines, assistant_text, files_changed, commands_run, each flattened to one line.
+# Lines, not tabs, for the reason above session_index_lookup_sessions_index: an empty
+# assistant_text used to move files_changed into its column. Read it with one `IFS= read -r` each.
 
 session_index_extract_enriched() {
     local transcript_path="$1"
     local max_assistant_chars="${2:-3000}"
     local max_files="${3:-100}"
-    [ -f "$transcript_path" ] || { printf '\t\t'; return; }
+    [ -f "$transcript_path" ] || { printf '\n\n'; return; }
 
     # Skip very large transcripts (>50MB) to prevent OOM
     local file_size
     file_size=$(stat -f%z "$transcript_path" 2>/dev/null || stat -c%s "$transcript_path" 2>/dev/null || echo 0)
     if [ "$file_size" -gt 52428800 ]; then
         session_index_log "Skipping large transcript ($file_size bytes): $transcript_path"
-        printf '\t\t'
+        printf '\n\n'
         return 0
     fi
 
@@ -666,13 +676,13 @@ try:
             except:
                 pass
     at = ' '.join(assistant_texts)[:$max_assistant_chars].replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')
-    fc = ' '.join(sorted(files)[:$max_files]).replace('\t', ' ').replace('\n', ' ')
+    fc = ' '.join(sorted(files)[:$max_files]).replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')
     cr = ' '.join(commands[:50]).replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')
-    sys.stdout.write(at + '\t' + fc + '\t' + cr)
+    sys.stdout.write(at + '\n' + fc + '\n' + cr)
 except MemoryError:
-    sys.stdout.write('\t\t')
+    sys.stdout.write('\n\n')
     sys.exit(0)
-" 2>/dev/null || printf '\t\t'
+" 2>/dev/null || printf '\n\n'
 }
 
 # ─── Workflow result extraction ────────────────────────────

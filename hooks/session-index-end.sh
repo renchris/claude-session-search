@@ -56,7 +56,9 @@ SUMMARY="" FIRST_PROMPT="" GIT_BRANCH="" CREATED_AT="" MODIFIED_AT="" MSG_COUNT=
 if [ -n "$PROJECT_DIR" ]; then
     ENTRY=$(session_index_lookup_sessions_index "$PROJECT_DIR" "$SESSION_ID" 2>/dev/null || echo "")
     if [ -n "$ENTRY" ]; then
-        IFS=$'\t' read -r SUMMARY FIRST_PROMPT GIT_BRANCH CREATED_AT MODIFIED_AT MSG_COUNT <<< "$ENTRY"
+        # One field per line (see the helper): empty fields and tabs inside a field keep their place.
+        { IFS= read -r SUMMARY || true; IFS= read -r FIRST_PROMPT || true; IFS= read -r GIT_BRANCH || true
+          IFS= read -r CREATED_AT || true; IFS= read -r MODIFIED_AT || true; IFS= read -r MSG_COUNT || true; } <<< "$ENTRY"
     fi
 fi
 
@@ -84,7 +86,7 @@ fi
 ASSISTANT_TEXT="" FILES_CHANGED="" COMMANDS_RUN=""
 if [ -n "$TRANSCRIPT_PATH" ] && [ -f "$TRANSCRIPT_PATH" ]; then
     ENRICHED=$(session_index_extract_enriched "$TRANSCRIPT_PATH")
-    IFS=$'\t' read -r ASSISTANT_TEXT FILES_CHANGED COMMANDS_RUN <<< "$ENRICHED"
+    { IFS= read -r ASSISTANT_TEXT || true; IFS= read -r FILES_CHANGED || true; IFS= read -r COMMANDS_RUN || true; } <<< "$ENRICHED"
 fi
 
 # Extract keywords

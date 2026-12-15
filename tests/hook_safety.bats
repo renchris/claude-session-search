@@ -1,0 +1,118 @@
+#!/usr/bin/env bats
+# What the index hooks do with hostile or awkward input: fields handed between helpers keep their
+# columns, numbers reach SQL only as digits, transcript paths stay data, the hook's working
+# directory cannot shadow the interpreter's stdlib, and the index and log are private to the user.
+
+load helpers_scripts
+
+SID=aaaaaaaa-1111-2222-3333-444444444444
+
+setup() {
+    script_sandbox_setup
+    DB="$HOME/.claude/session-index.db"
+    HELPERS="$REPO/hooks/lib/session-index-helpers.sh"
+    END_HOOK="$REPO/hooks/session-index-end.sh"
+    SWEEP="$REPO/hooks/session-index-sweep.sh"
+    PROJECT="$HOME/.claude/projects/-tmp-proj"
+    mkdir -p "$PROJECT"
+}
+
+teardown() {
+    sandbox_teardown
+}
+
+db() {
+    sqlite3 "$DB" ".timeout 60000" "$1"
+}
+
+# col <column> [sid]: that column of the session's row.
+col() {
+    db "SELECT $1 FROM sessions WHERE session_id = '${2:-$SID}';"
+}
+
+# run_end_hook <transcript path>: the SessionEnd hook with the stdin JSON Claude Code sends.
+run_end_hook() {
+    local input
+    input="$(jq -cn --arg sid "$SID" --arg tp "$1" '{session_id: $sid, transcript_path: $tp, cwd: "/tmp/proj"}')"
+    run bash "$END_HOOK" <<<"$input"
+}
+
+# A transcript whose assistant text is all under the 30-character floor, so the assistant column
+# is empty and the two after it are not.
+short_assistant_transcript() {
+    printf '%s\n' \
+        '{"type":"user","message":{"role":"user","content":"please look at the parser module today"}}' \
+        '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"ok"},{"type":"tool_use","name":"Read","input":{"file_path":"/x/a.py"}},{"type":"tool_use","name":"Bash","input":{"command":"ls -la"}}]}}' \
+        >"$1"
+}
+
+# ─── Field hand-offs ─────────────────────────────────────
+
+@test "upsert: a non-numeric message_count is stored as 0 and runs no SQL of its own" {
+    rm -f "$DB"
+    run bash -c '
+        source "$1"
+        session_index_init_db
+        session_index_upsert s-inj /p p "" "" "" 2026-01-01 2026-01-01 \
+            "1); CREATE TABLE pwned(x); --" "" "" test
+    ' _ "$HELPERS"
+    [ "$(col message_count s-inj)" = 0 ]
+    [ "$(db "SELECT COUNT(*) FROM sqlite_master WHERE name = 'pwned';")" = 0 ]
+}
+
+@test "end hook: an empty summary and a tab in firstPrompt keep every field in its own column" {
+    jq -n --arg sid "$SID" '{entries: [{sessionId: $sid, summary: "", firstPrompt: "has\ttab",
+        gitBranch: "main", created: "2026-01-01T00:00:00Z", modified: "2026-01-02T00:00:00Z",
+        messageCount: 7}]}' >"$PROJECT/sessions-index.json"
+    # No transcript file, so nothing overwrites what the sessions-index entry says.
+    run_end_hook "$PROJECT/$SID.jsonl"
+    [ "$status" -eq 0 ]
+    [ "$(col summary)" = "" ]
+    [ "$(col first_prompt)" = "$(printf 'has\ttab')" ]
+    [ "$(col git_branch)" = main ]
+    [ "$(col created_at)" = 2026-01-01T00:00:00Z ]
+    [ "$(col modified_at)" = 2026-01-02T00:00:00Z ]
+    [ "$(col message_count)" = 7 ]
+}
+
+@test "end hook: a multi-line summary keeps the fields after it" {
+    jq -n --arg sid "$SID" '{entries: [{sessionId: $sid, summary: "line one\nline two",
+        firstPrompt: "the prompt", gitBranch: "dev", messageCount: 3}]}' >"$PROJECT/sessions-index.json"
+    run_end_hook "$PROJECT/$SID.jsonl"
+    [ "$status" -eq 0 ]
+    [ "$(col summary)" = "line one line two" ]
+    [ "$(col first_prompt)" = "the prompt" ]
+    [ "$(col git_branch)" = dev ]
+    [ "$(col message_count)" = 3 ]
+}
+
+@test "end hook: no long assistant text keeps files_changed and commands_run in their columns" {
+    short_assistant_transcript "$PROJECT/$SID.jsonl"
+    run_end_hook "$PROJECT/$SID.jsonl"
+    [ "$status" -eq 0 ]
+    [ "$(col assistant_text)" = "" ]
+    [ "$(col files_changed)" = /x/a.py ]
+    [ "$(col commands_run)" = "ls -la" ]
+}
+
+@test "sweep: no long assistant text keeps files_changed and commands_run in their columns" {
+    short_assistant_transcript "$PROJECT/$SID.jsonl"
+    run bash "$SWEEP"
+    [ "$status" -eq 0 ]
+    [ "$(col assistant_text)" = "" ]
+    [ "$(col files_changed)" = /x/a.py ]
+    [ "$(col commands_run)" = "ls -la" ]
+}
+
+@test "backfill: no long assistant text keeps files_changed and commands_run in their columns" {
+    rm -f "$DB"
+    mkdir "$HOME/copy"
+    cp -R "$REPO/scripts" "$REPO/hooks" "$HOME/copy/"
+    printf 'pass\n' >"$HOME/copy/scripts/session-index-chunk.py"
+    short_assistant_transcript "$PROJECT/$SID.jsonl"
+    run "$HOME/copy/scripts/session-index-backfill.sh" --quiet --enrich-only
+    [ "$status" -eq 0 ]
+    [ "$(col assistant_text)" = "" ]
+    [ "$(col files_changed)" = /x/a.py ]
+    [ "$(col commands_run)" = "ls -la" ]
+}

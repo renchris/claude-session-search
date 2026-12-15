@@ -766,7 +766,7 @@ else
 
             # Extract enriched data (assistant text, file paths, commands)
             enriched_data=$(session_index_extract_enriched "$transcript")
-            IFS=$'\t' read -r assistant_text files_changed commands_run <<< "$enriched_data"
+            { IFS= read -r assistant_text || true; IFS= read -r files_changed || true; IFS= read -r commands_run || true; } <<< "$enriched_data"
 
             ctx_escaped=$(echo "$context_text" | sed "s/'/''/g")
             at_escaped=$(echo "$assistant_text" | sed "s/'/''/g")
@@ -942,7 +942,7 @@ else
 
         # Extract enriched data
         enriched_data=$(session_index_extract_enriched "$transcript")
-        IFS=$'\t' read -r assistant_text files_changed commands_run <<< "$enriched_data"
+        { IFS= read -r assistant_text || true; IFS= read -r files_changed || true; IFS= read -r commands_run || true; } <<< "$enriched_data"
 
         # Skip if extraction returned nothing
         if [ -z "$assistant_text" ] && [ -z "$files_changed" ] && [ -z "$commands_run" ]; then

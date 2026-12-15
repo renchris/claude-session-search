@@ -67,8 +67,8 @@ for project_dir in "$CLAUDE_PROJECTS_DIR"/*/; do
         context_text=$(session_index_extract_context "$transcript" 5 2>/dev/null || echo "")
 
         # Extract enriched data (assistant text, file paths, commands)
-        enriched_data=$(session_index_extract_enriched "$transcript" 2>/dev/null || printf '\t\t')
-        IFS=$'\t' read -r assistant_text files_changed commands_run <<< "$enriched_data"
+        enriched_data=$(session_index_extract_enriched "$transcript" 2>/dev/null || printf '\n\n')
+        { IFS= read -r assistant_text || true; IFS= read -r files_changed || true; IFS= read -r commands_run || true; } <<< "$enriched_data"
 
         # Extract message count
         msg_count=$(session_index_extract_transcript_meta "$transcript" 2>/dev/null || echo "0")
@@ -154,8 +154,8 @@ SQL
 
         # Extract and upsert (same pattern as flat layout)
         context_text=$(session_index_extract_context "$transcript" 5 2>/dev/null || echo "")
-        enriched_data=$(session_index_extract_enriched "$transcript" 2>/dev/null || printf '\t\t')
-        IFS=$'\t' read -r assistant_text files_changed commands_run <<< "$enriched_data"
+        enriched_data=$(session_index_extract_enriched "$transcript" 2>/dev/null || printf '\n\n')
+        { IFS= read -r assistant_text || true; IFS= read -r files_changed || true; IFS= read -r commands_run || true; } <<< "$enriched_data"
         msg_count=$(session_index_extract_transcript_meta "$transcript" 2>/dev/null || echo "0")
 
         first_prompt=""

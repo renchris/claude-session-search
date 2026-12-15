@@ -72,10 +72,15 @@ fi
 
 # Fallback: extract from transcript first lines
 if [ -z "$SUMMARY" ] && [ -n "$TRANSCRIPT_PATH" ] && [ -f "$TRANSCRIPT_PATH" ]; then
-    # First user message from transcript JSONL
+    # First user message from transcript JSONL: content is a string or an array of parts, of
+    # which only text parts count. Tool results and <command> wrappers are skipped, as in
+    # session_index_extract_context.
     FIRST_PROMPT=$(head -50 "$TRANSCRIPT_PATH" 2>/dev/null | \
-        jq -r 'select(.type == "human") | .message.content // empty' 2>/dev/null | \
-        head -1 | cut -c1-500)
+        jq -rR 'fromjson? | select(.type? == "user") | (.message.content // "")
+            | (if type == "array" then [.[] | select(type == "object" and .type == "text") | .text // ""] | join(" ") else tostring end)
+            | gsub("\\s+"; " ") | ltrimstr(" ") | rtrimstr(" ")
+            | select(length > 0 and (startswith("<") | not))' 2>/dev/null | \
+        head -1 | cut -c1-500 || true)
 fi
 
 # Defaults

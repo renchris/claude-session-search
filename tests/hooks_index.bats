@@ -93,3 +93,19 @@ transcript() {
     [ "$status" -eq 0 ]
     [ "$(q "SELECT project_path FROM sessions WHERE session_id = '$SID';")" = "/x/my-repo" ]
 }
+
+@test "SessionEnd takes first_prompt from the first user line when sessions-index has no entry" {
+    t="$HOME/.claude/projects/-x-my-repo/$SID.jsonl"
+    mkdir -p "$(dirname "$t")"
+    jq -nc '{type: "user", message: {role: "user", content: [{type: "text", text: "array prompt"}, {type: "text", text: "two"}]}}' >"$t"
+    run bash "$HOME/.claude/hooks/session-index-end.sh" <<<"{\"session_id\":\"$SID\",\"transcript_path\":\"$t\",\"cwd\":\"/x/my-repo\"}"
+    [ "$status" -eq 0 ]
+    [ "$(q "SELECT first_prompt FROM sessions WHERE session_id = '$SID';")" = "array prompt two" ]
+
+    S2=22222222-2222-3333-4444-555555555555
+    t2="$HOME/.claude/projects/-x-my-repo/$S2.jsonl"
+    transcript "$t2" "string prompt"
+    run bash "$HOME/.claude/hooks/session-index-end.sh" <<<"{\"session_id\":\"$S2\",\"transcript_path\":\"$t2\",\"cwd\":\"/x/my-repo\"}"
+    [ "$status" -eq 0 ]
+    [ "$(q "SELECT first_prompt FROM sessions WHERE session_id = '$S2';")" = "string prompt" ]
+}

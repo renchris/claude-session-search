@@ -555,7 +555,7 @@ session_index_extract_context() {
 import json, sys, re
 msgs = []
 total_user = 0
-with open('$transcript_path') as f:
+with open(sys.argv[1]) as f:
     for line in f:
         try:
             d = json.loads(line)
@@ -590,7 +590,7 @@ with open('$transcript_path') as f:
 # Output: context text, then message count on a separate line
 print(' '.join(msgs)[:2500])
 print(total_user, file=sys.stderr)
-" 2>/dev/null || echo ""
+" "$transcript_path" 2>/dev/null || echo ""
 }
 
 # Extract both context_text and message_count from a transcript
@@ -598,8 +598,8 @@ session_index_extract_transcript_meta() {
     local transcript_path="$1"
     [ -f "$transcript_path" ] || return
     python3 -c "
-import json, os
-path = '$transcript_path'
+import json, sys
+path = sys.argv[1]
 user_count = 0
 with open(path) as f:
     for line in f:
@@ -609,7 +609,7 @@ with open(path) as f:
                 user_count += 1
         except: pass
 print(user_count)
-" 2>/dev/null || echo "0"
+" "$transcript_path" 2>/dev/null || echo "0"
 }
 
 # ─── Extract Enriched Data from Transcript ─────────────────
@@ -641,7 +641,7 @@ try:
     commands = []
     line_count = 0
     max_lines = 10000
-    with open('$transcript_path') as f:
+    with open(sys.argv[1]) as f:
         for line in f:
             line_count += 1
             if line_count > max_lines:
@@ -682,7 +682,7 @@ try:
 except MemoryError:
     sys.stdout.write('\n\n')
     sys.exit(0)
-" 2>/dev/null || printf '\n\n'
+" "$transcript_path" 2>/dev/null || printf '\n\n'
 }
 
 # ─── Workflow result extraction ────────────────────────────

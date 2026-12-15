@@ -116,3 +116,37 @@ short_assistant_transcript() {
     [ "$(col files_changed)" = /x/a.py ]
     [ "$(col commands_run)" = "ls -la" ]
 }
+
+# ─── Transcript paths are data ───────────────────────────
+
+# A name with both quotes that, pasted into Python source, closes the string and calls open().
+QUOTED_NAME="x'+str(open('pwned','w'))+'\".jsonl"
+
+quoted_transcript() {
+    printf '%s\n' \
+        '{"type":"user","message":{"role":"user","content":"please refactor the quoted path handler"}}' \
+        '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"The handler now takes its path as an argument instead."},{"type":"tool_use","name":"Edit","input":{"file_path":"/x/q.py"}},{"type":"tool_use","name":"Bash","input":{"command":"make test"}}]}}' \
+        >"$1"
+}
+
+@test "end hook: a transcript path with both quotes is indexed and runs nothing" {
+    mkdir "$HOME/work"
+    quoted_transcript "$PROJECT/$QUOTED_NAME"
+    cd "$HOME/work"
+    run_end_hook "$PROJECT/$QUOTED_NAME"
+    [ "$status" -eq 0 ]
+    [ ! -e "$HOME/work/pwned" ]
+    [ "$(col context_text)" = "please refactor the quoted path handler" ]
+    [ "$(col assistant_text)" = "The handler now takes its path as an argument instead." ]
+    [ "$(col files_changed)" = /x/q.py ]
+    [ "$(col commands_run)" = "make test" ]
+}
+
+@test "transcript meta: a path with both quotes is counted and runs nothing" {
+    mkdir "$HOME/work"
+    quoted_transcript "$PROJECT/$QUOTED_NAME"
+    cd "$HOME/work"
+    run bash -c 'source "$1"; session_index_extract_transcript_meta "$2"' _ "$HELPERS" "$PROJECT/$QUOTED_NAME"
+    [ "$output" = 1 ]
+    [ ! -e "$HOME/work/pwned" ]
+}

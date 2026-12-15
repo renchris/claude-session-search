@@ -43,8 +43,16 @@ elif [ -n "$CWD" ]; then
     PROJECT_DIR="$CLAUDE_PROJECTS_DIR/$encoded"
 fi
 
-# Derive project path from cwd or directory name
+# Derive project path from cwd; without one, from the cwd the transcript recorded, then from the
+# row already indexed. Decoding the directory name turns every dash into a slash, so it comes last.
 PROJECT_PATH="${CWD:-}"
+if [ -z "$PROJECT_PATH" ] && [ -n "$TRANSCRIPT_PATH" ] && [ -f "$TRANSCRIPT_PATH" ]; then
+    PROJECT_PATH=$(head -50 "$TRANSCRIPT_PATH" 2>/dev/null | \
+        jq -r '(.cwd? // empty) | strings | select(length > 0)' 2>/dev/null | head -1 || true)
+fi
+if [ -z "$PROJECT_PATH" ]; then
+    PROJECT_PATH=$(session_index_sql "SELECT project_path FROM sessions WHERE session_id = '$(echo "$SESSION_ID" | sed "s/'/''/g")' AND project_path NOT IN ('', 'unknown') LIMIT 1;" 2>/dev/null || true)
+fi
 if [ -z "$PROJECT_PATH" ] && [ -n "$PROJECT_DIR" ]; then
     dir_name=$(basename "$PROJECT_DIR")
     PROJECT_PATH=$(echo "$dir_name" | sed 's/^-/\//' | sed 's/-/\//g')

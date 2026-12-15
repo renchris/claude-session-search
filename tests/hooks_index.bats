@@ -1,0 +1,95 @@
+#!/usr/bin/env bats
+# The indexing hooks and the row upsert they share, run against a fresh index in a scratch HOME.
+
+load helpers
+
+SID=11111111-2222-3333-4444-555555555555
+
+setup() {
+    sandbox_setup
+    rm -f "$HOME/.claude/session-index.db"
+    helpers session_index_init_db
+}
+teardown() { sandbox_teardown; }
+
+# Runs one helper function (or any command) with the sandbox's helpers sourced.
+helpers() {
+    bash -c 'source "$HOME/.claude/hooks/lib/session-index-helpers.sh" && "$@"' _ "$@"
+}
+
+q() { sqlite3 "$HOME/.claude/session-index.db" "$1"; }
+
+# upsert <sid> <path> <summary> <first_prompt> <source>: one row the way the hooks write it.
+upsert() {
+    helpers session_index_upsert_with_fts "$1" "$2" "$(basename "$2")" "$3" "$4" "" \
+        2026-01-01T00:00:00Z 2026-01-01T00:00:00Z 1 "" "" "$5" "" "" "" "" ""
+}
+
+# transcript <path> <first user text>
+transcript() {
+    mkdir -p "$(dirname "$1")"
+    jq -nc --arg t "$2" '{type: "user", message: {role: "user", content: $t}, cwd: "/x/my-repo"}' >"$1"
+    jq -nc '{type: "assistant", message: {role: "assistant", content: [{type: "text", text: "ok"}]}}' >>"$1"
+}
+
+@test "a sweep never replaces the cwd the start hook recorded with a decoded directory name" {
+    upsert "$SID" /x/my-repo "" "" session-start
+    transcript "$HOME/.claude/projects/-x-my-repo/$SID.jsonl" "fix the parser"
+    run bash "$HOME/.claude/hooks/session-index-sweep.sh"
+    [ "$status" -eq 0 ]
+    [ "$(q "SELECT project_path || '|' || project_name FROM sessions WHERE session_id = '$SID';")" = "/x/my-repo|my-repo" ]
+    # The sweep still fills the content the stub lacked.
+    [ "$(q "SELECT first_prompt FROM sessions WHERE session_id = '$SID';")" = "fix the parser" ]
+}
+
+@test "a decoded path still fills a row that has nothing better" {
+    upsert "$SID" /x/my/repo "" "from sweep" session-sweep
+    [ "$(q "SELECT project_path FROM sessions WHERE session_id = '$SID';")" = "/x/my/repo" ]
+    upsert "$SID" /x/my-repo "" "" session-start
+    [ "$(q "SELECT project_path FROM sessions WHERE session_id = '$SID';")" = "/x/my-repo" ]
+}
+
+@test "SessionEnd outranks a backfill transcript row, and lower sources never overwrite it" {
+    # Backfill's transcript-only insert, with its decoded path.
+    q "INSERT INTO sessions (session_id, project_path, project_name, summary, first_prompt, source, created_at, modified_at, message_count, indexed_at)
+       VALUES ('$SID', '/x/my/repo', 'repo', '', 'from transcript', 'transcript', '2026-01-01', '2026-01-01', 1, '2026-01-01');"
+    upsert "$SID" /x/my-repo "End summary" "End prompt" sessions-index
+    [ "$(q "SELECT project_path || '|' || summary || '|' || first_prompt FROM sessions WHERE session_id = '$SID';")" = "/x/my-repo|End summary|End prompt" ]
+
+    upsert "$SID" /x/my-repo "" "history prompt" history
+    upsert "$SID" /x/my-repo "Legacy summary" "legacy prompt" history-legacy
+    upsert "$SID" /x/my/repo "Sweep summary" "sweep prompt" session-sweep
+    [ "$(q "SELECT project_path || '|' || summary || '|' || first_prompt || '|' || source FROM sessions WHERE session_id = '$SID';")" = "/x/my-repo|End summary|End prompt|sessions-index" ]
+}
+
+@test "history outranks a legacy history row" {
+    upsert "$SID" /x/my-repo "" "history prompt" history
+    upsert "$SID" /x/my-repo "" "legacy prompt" history-legacy
+    [ "$(q "SELECT first_prompt || '|' || source FROM sessions WHERE session_id = '$SID';")" = "history prompt|history" ]
+}
+
+@test "a sweep keeps refreshing content on a row the start hook created" {
+    upsert "$SID" /x/my-repo "" "" session-start
+    upsert "$SID" /x/my/repo "" "first" session-sweep
+    upsert "$SID" /x/my/repo "" "second" session-sweep
+    [ "$(q "SELECT first_prompt || '|' || project_path FROM sessions WHERE session_id = '$SID';")" = "second|/x/my-repo" ]
+}
+
+@test "SessionEnd without a cwd keeps the recorded path" {
+    upsert "$SID" /x/my-repo "" "" session-start
+    t="$HOME/.claude/projects/-x-my-repo/$SID.jsonl"
+    transcript "$t" "fix the parser"
+    # A transcript with no cwd field, so only the directory name is left to decode.
+    jq -c 'del(.cwd)' "$t" >"$t.tmp" && mv "$t.tmp" "$t"
+    run bash "$HOME/.claude/hooks/session-index-end.sh" <<<"{\"session_id\":\"$SID\",\"transcript_path\":\"$t\"}"
+    [ "$status" -eq 0 ]
+    [ "$(q "SELECT project_path FROM sessions WHERE session_id = '$SID';")" = "/x/my-repo" ]
+}
+
+@test "SessionEnd without a cwd takes the cwd the transcript recorded" {
+    t="$HOME/.claude/projects/-x-my-repo/$SID.jsonl"
+    transcript "$t" "fix the parser"
+    run bash "$HOME/.claude/hooks/session-index-end.sh" <<<"{\"session_id\":\"$SID\",\"transcript_path\":\"$t\"}"
+    [ "$status" -eq 0 ]
+    [ "$(q "SELECT project_path FROM sessions WHERE session_id = '$SID';")" = "/x/my-repo" ]
+}

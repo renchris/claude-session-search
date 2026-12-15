@@ -447,6 +447,43 @@ class TranscriptRead(unittest.TestCase):
         with mock.patch.object(engine.Path, "home", return_value=self.home):
             return engine._extract_last_messages(self.SESSION, "/p")
 
+    def write_nested(self, payload: bytes) -> None:
+        folder = self.home / ".claude" / "projects" / "-p" / self.SESSION
+        folder.mkdir(parents=True)
+        (folder / "transcript.jsonl").write_bytes(payload)
+
+    def test_nested_transcript_layout_is_read(self) -> None:
+        self.write_nested(self.user_line("only the nested layout has this"))
+        self.assertEqual(self.extract(), ["only the nested layout has this"])
+
+    def test_flat_transcript_wins_over_nested(self) -> None:
+        self.write_transcript(self.user_line("the flat copy of it"))
+        self.write_nested(self.user_line("the nested copy of it"))
+        self.assertEqual(self.extract(), ["the flat copy of it"])
+
+    def test_a_session_id_that_is_a_path_reads_nothing(self) -> None:
+        self.write_transcript(self.user_line("inside the projects dir"))
+        outside = self.home / "outside"
+        outside.mkdir()
+        (outside / "secret.jsonl").write_bytes(
+            self.user_line("outside the projects dir")
+        )
+        (outside / "secret").mkdir()
+        (outside / "secret" / "transcript.jsonl").write_bytes(
+            self.user_line("outside, nested")
+        )
+        # Relative, from the encoded dir and from any project dir, and absolute.
+        for session_id in (
+            "../../../outside/secret",
+            "../../outside/secret",
+            str(outside / "secret"),
+        ):
+            with self.subTest(session_id):
+                with mock.patch.object(engine.Path, "home", return_value=self.home):
+                    self.assertEqual(
+                        engine._extract_last_messages(session_id, "/p"), []
+                    )
+
     def test_no_projects_dir_is_no_messages(self) -> None:
         self.assertEqual(self.extract(), [])
 

@@ -2561,6 +2561,9 @@ def workflow_result_path(session_id: str) -> Optional[str]:
 
 def _extract_last_messages(session_id, project_path, count=3):
     """Extract last N user messages from transcript JSONL file."""
+    # An id that is not a plain name ("../x", "/tmp/x") would take the path out of projects/.
+    if not re.fullmatch(r"[0-9A-Za-z_-]+", session_id or ""):
+        return []
     projects_dir = Path.home() / ".claude" / "projects"
     if not projects_dir.is_dir():
         return []
@@ -2569,20 +2572,25 @@ def _extract_last_messages(session_id, project_path, count=3):
         encoded = project_path.replace("/", "-")
         if not encoded.startswith("-"):
             encoded = "-" + encoded
-        transcript = projects_dir / encoded / f"{session_id}.jsonl"
+        project_dir = projects_dir / encoded
     else:
-        transcript = None
+        project_dir = None
 
-    # Try encoded path, then scan all project dirs
+    # The flat layout ({sid}.jsonl) first, then the subdirectory one ({sid}/transcript.jsonl)
+    # the sweep also indexes; each in the encoded project dir, then in any project dir.
     paths_to_try = []
-    if transcript and transcript.exists():
-        paths_to_try.append(transcript)
-    else:
-        for d in projects_dir.iterdir():
-            candidate = d / f"{session_id}.jsonl"
-            if candidate.exists():
-                paths_to_try.append(candidate)
-                break
+    for name in (f"{session_id}.jsonl", f"{session_id}/transcript.jsonl"):
+        transcript = project_dir / name if project_dir else None
+        if transcript and transcript.exists():
+            paths_to_try.append(transcript)
+        else:
+            for d in projects_dir.iterdir():
+                candidate = d / name
+                if candidate.exists():
+                    paths_to_try.append(candidate)
+                    break
+        if paths_to_try:
+            break
 
     if not paths_to_try:
         return []

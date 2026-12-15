@@ -794,21 +794,6 @@ sys.stdout.write(head + "\n" + " ".join(parts)[:max_chars] + "\n")
 WF_PY
 }
 
-# ─── Stats ─────────────────────────────────────────────────
-
-session_index_stats() {
-    if [ ! -f "$SESSION_INDEX_DB" ]; then
-        echo "No index database found."
-        return 1
-    fi
-    local total tagged projects last_indexed
-    total=$(session_index_sql "SELECT COUNT(*) FROM sessions;" 2>/dev/null)
-    tagged=$(session_index_sql "SELECT COUNT(*) FROM sessions WHERE tagged_at IS NOT NULL;" 2>/dev/null)
-    projects=$(session_index_sql "SELECT COUNT(DISTINCT project_name) FROM sessions;" 2>/dev/null)
-    last_indexed=$(session_index_sql "SELECT MAX(indexed_at) FROM sessions;" 2>/dev/null)
-    echo "Sessions: $total | Tagged: $tagged | Projects: $projects | Last indexed: $last_indexed"
-}
-
 # ─── Rebuild FTS (for bulk operations) ─────────────────────
 
 session_index_rebuild_fts() {
@@ -820,14 +805,6 @@ DELETE FROM sessions_fts;
 INSERT INTO sessions_fts (session_id, summary, first_prompt, tags, keywords, project_name, context_text, assistant_text, files_changed, commands_run, search_aliases)
     SELECT session_id, summary, first_prompt, tags, keywords, project_name, context_text, assistant_text, files_changed, commands_run, search_aliases FROM sessions;
 COMMIT;
-SQL
-}
-
-session_index_rebuild_chunks_fts() {
-    session_index_sql <<'SQL'
-DELETE FROM chunks_fts;
-INSERT INTO chunks_fts (chunk_id, session_id, user_text, assistant_text, files_mentioned, commands_mentioned)
-    SELECT chunk_id, session_id, user_text, assistant_text, files_mentioned, commands_mentioned FROM session_chunks;
 SQL
 }
 

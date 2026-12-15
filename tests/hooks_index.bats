@@ -109,3 +109,33 @@ transcript() {
     [ "$status" -eq 0 ]
     [ "$(q "SELECT first_prompt FROM sessions WHERE session_id = '$S2';")" = "string prompt" ]
 }
+
+@test "SessionEnd chunks its session once in the background and does not wait for it" {
+    cat >"$HOME/.claude/bin/session-index-chunk.py" <<'PY'
+import os, sys, time
+home = os.environ["HOME"]
+with open(os.path.join(home, "calls", "chunk"), "a") as f:
+    f.write(" ".join(sys.argv[1:]) + "\n")
+time.sleep(8)
+open(os.path.join(home, "calls", "chunk.done"), "w").close()
+PY
+    t="$HOME/.claude/projects/-x-my-repo/$SID.jsonl"
+    transcript "$t" "fix the parser"
+    # 3>&- so the detached child cannot hold bats' output pipe open.
+    run bash "$HOME/.claude/hooks/session-index-end.sh" 3>&- <<<"{\"session_id\":\"$SID\",\"transcript_path\":\"$t\",\"cwd\":\"/x/my-repo\"}"
+    [ "$status" -eq 0 ]
+    [ ! -e "$HOME/calls/chunk.done" ]
+    for _ in $(seq 1 100); do
+        [ -s "$HOME/calls/chunk" ] && break
+        sleep 0.1
+    done
+    [ "$(cat "$HOME/calls/chunk")" = "$SID --transcript $t" ]
+}
+
+@test "SessionEnd without an installed chunk script starts nothing" {
+    t="$HOME/.claude/projects/-x-my-repo/$SID.jsonl"
+    transcript "$t" "fix the parser"
+    run bash "$HOME/.claude/hooks/session-index-end.sh" <<<"{\"session_id\":\"$SID\",\"transcript_path\":\"$t\",\"cwd\":\"/x/my-repo\"}"
+    [ "$status" -eq 0 ]
+    [ ! -e "$HOME/calls/chunk" ]
+}

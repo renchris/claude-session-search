@@ -126,4 +126,15 @@ session_index_upsert_with_fts \
     ""
 
 session_index_log "Indexed session $SESSION_ID ($PROJECT_NAME, ${MSG_COUNT} msgs)"
+
+# Chunk this session for --deep-search now rather than at the next full backfill. Detached so the
+# hook stays fast; output goes to the log and a failure is left for backfill to retry. The chunker
+# takes no index lock of its own, so release ours first and keep the child off fd 9, where a held
+# flock would otherwise outlive this hook.
+CHUNK_SCRIPT="$HOME/.claude/bin/session-index-chunk.py"
+if [ -f "$CHUNK_SCRIPT" ] && [ -n "$TRANSCRIPT_PATH" ] && [ -f "$TRANSCRIPT_PATH" ]; then
+    session_index_unlock
+    nohup python3 "$CHUNK_SCRIPT" "$SESSION_ID" --transcript "$TRANSCRIPT_PATH" \
+        </dev/null >>"$SESSION_INDEX_LOG" 2>&1 9>&- &
+fi
 exit 0

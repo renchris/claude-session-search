@@ -20,10 +20,15 @@ export SESSION_SEARCH_PYTHON_DEPS
 
 # ─── Logging ───────────────────────────────────────────────
 
+# The log names sessions and paths, so a new one is created private to the user (umask 077 in a
+# subshell, so the caller's umask is untouched). session_index_init_db tightens an existing one.
 session_index_log() {
     local msg="$1"
-    mkdir -p "$(dirname "$SESSION_INDEX_LOG")"
-    echo "[$(date '+%Y-%m-%d %H:%M:%S')] $msg" >> "$SESSION_INDEX_LOG"
+    (
+        umask 077
+        mkdir -p "$(dirname "$SESSION_INDEX_LOG")"
+        echo "[$(date '+%Y-%m-%d %H:%M:%S')] $msg" >> "$SESSION_INDEX_LOG"
+    )
 }
 
 # ─── Safe SQLite Wrapper ──────────────────────────────────
@@ -274,6 +279,14 @@ SQL
 session_index_init_db() {
     mkdir -p "$(dirname "$SESSION_INDEX_DB")"
 
+    # The index and the log hold prompt text: 600 whatever umask created them. Before the hot-path
+    # return below, so a DB made 644 by an older version is tightened on its next call. SQLite
+    # gives a new -wal/-shm the DB's own mode; existing ones are tightened here too.
+    local _f
+    for _f in "$SESSION_INDEX_DB" "$SESSION_INDEX_DB-wal" "$SESSION_INDEX_DB-shm" "$SESSION_INDEX_LOG"; do
+        [ ! -f "$_f" ] || chmod 600 "$_f" 2>/dev/null || true
+    done
+
     local verified=1
     if [ -f "$SESSION_INDEX_DB" ]; then
         # ONE read answers both questions the hot path needs: is the DB stamped, and does
@@ -296,7 +309,8 @@ session_index_init_db() {
         fi
     fi
 
-    sqlite3 "$SESSION_INDEX_DB" >/dev/null <<'SCHEMA'
+    # umask 077 in a subshell: a DB this creates starts at 600 and the caller's umask is untouched.
+    (umask 077 && sqlite3 "$SESSION_INDEX_DB" >/dev/null) <<'SCHEMA'
 PRAGMA journal_mode=WAL;
 PRAGMA synchronous=NORMAL;
 PRAGMA busy_timeout=1000;

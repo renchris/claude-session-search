@@ -188,3 +188,43 @@ no_shadow_marker() {
     [ "$(col context_text)" = "please look at the parser module today" ]
     [ "$(col first_prompt wf_one)" = "workflow audit: check the docs" ]
 }
+
+# ─── The index and the log are private ───────────────────
+
+# mode <file>: its permission bits in octal, on either stat dialect.
+mode() {
+    if stat --version >/dev/null 2>&1; then
+        stat -c %a "$1"
+    else
+        stat -f %Lp "$1"
+    fi
+}
+
+@test "init_db and a log write under umask 022 create the DB and the log at 600, and leave the caller umask" {
+    rm -f "$DB" "$DB-wal" "$DB-shm"
+    run bash -c '
+        umask 022
+        source "$1"
+        session_index_init_db
+        session_index_log "a line"
+        echo "caller umask $(umask)"
+    ' _ "$HELPERS"
+    [ "$status" -eq 0 ]
+    [ "$(mode "$DB")" = 600 ]
+    [ "$(mode "$HOME/.claude/logs/session-index.log")" = 600 ]
+    [ "$output" = "caller umask 0022" ]
+}
+
+@test "init_db tightens an existing 0644 DB, its WAL files and the log to 600" {
+    mkdir -p "$HOME/.claude/logs"
+    : >"$HOME/.claude/logs/session-index.log"
+    : >"$DB-wal"
+    : >"$DB-shm"
+    chmod 644 "$DB" "$DB-wal" "$DB-shm" "$HOME/.claude/logs/session-index.log"
+    run bash -c 'umask 022; source "$1"; session_index_init_db' _ "$HELPERS"
+    [ "$status" -eq 0 ]
+    [ "$(mode "$DB")" = 600 ]
+    [ "$(mode "$DB-wal")" = 600 ]
+    [ "$(mode "$DB-shm")" = 600 ]
+    [ "$(mode "$HOME/.claude/logs/session-index.log")" = 600 ]
+}

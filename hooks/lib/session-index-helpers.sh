@@ -281,10 +281,13 @@ session_index_init_db() {
 
     # The index and the log hold prompt text: 600 whatever umask created them. Before the hot-path
     # return below, so a DB made 644 by an older version is tightened on its next call. SQLite
-    # gives a new -wal/-shm the DB's own mode; existing ones are tightened here too.
+    # gives a new -wal/-shm the DB's own mode; existing ones are tightened here too. A symlink is
+    # skipped: chmod follows it, and its target may be a file the user shares on purpose.
     local _f
     for _f in "$SESSION_INDEX_DB" "$SESSION_INDEX_DB-wal" "$SESSION_INDEX_DB-shm" "$SESSION_INDEX_LOG"; do
-        [ ! -f "$_f" ] || chmod 600 "$_f" 2>/dev/null || true
+        if [ -f "$_f" ] && [ ! -L "$_f" ]; then
+            chmod 600 "$_f" 2>/dev/null || true
+        fi
     done
 
     local verified=1

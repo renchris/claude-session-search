@@ -228,3 +228,13 @@ mode() {
     [ "$(mode "$DB-shm")" = 600 ]
     [ "$(mode "$HOME/.claude/logs/session-index.log")" = 600 ]
 }
+
+@test "init_db leaves a symlinked log's target alone" {
+    mkdir -p "$HOME/.claude/logs"
+    : >"$HOME/shared.log"
+    chmod 644 "$HOME/shared.log"
+    ln -s "$HOME/shared.log" "$HOME/.claude/logs/session-index.log"
+    run bash -c 'umask 022; source "$1"; session_index_init_db' _ "$HELPERS"
+    [ "$status" -eq 0 ]
+    [ "$(mode "$HOME/shared.log")" = 644 ]
+}

@@ -139,3 +139,18 @@ PY
     [ "$status" -eq 0 ]
     [ ! -e "$HOME/calls/chunk" ]
 }
+
+@test "upsert_with_fts leaves the row and its FTS entry in agreement" {
+    upsert "$SID" /x/my-repo "first summary" "p" sessions-index
+    upsert "$SID" /x/my-repo "second summary" "p" sessions-index
+    [ "$(q "SELECT summary FROM sessions_fts WHERE session_id = '$SID';")" = "second summary" ]
+    [ "$(q "SELECT COUNT(*) FROM sessions_fts WHERE session_id = '$SID';")" = 1 ]
+}
+
+@test "a failed FTS write leaves the sessions row unchanged too" {
+    upsert "$SID" /x/my-repo "first summary" "p" sessions-index
+    q "DROP TABLE sessions_fts;"
+    run upsert "$SID" /x/my-repo "second summary" "p" sessions-index
+    [ "$status" -ne 0 ]
+    [ "$(q "SELECT summary FROM sessions WHERE session_id = '$SID';")" = "first summary" ]
+}

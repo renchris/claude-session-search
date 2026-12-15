@@ -416,7 +416,9 @@ _session_index_path_rank() {
         "$1" "$1" "$(_session_index_source_rank "$1")"
 }
 
-session_index_upsert() {
+# Prints the upsert statement for one row without running it, so a caller can put it in a
+# transaction with other statements. Arguments as for session_index_upsert.
+_session_index_upsert_sql() {
     local session_id="$1"
     local project_path="$2"
     local project_name="$3"
@@ -443,7 +445,7 @@ session_index_upsert() {
     wins="$(_session_index_source_rank excluded) >= $(_session_index_source_rank sessions)"
     path_wins="$(_session_index_path_rank excluded) >= $(_session_index_path_rank sessions)"
 
-    session_index_sql <<SQL
+    cat <<SQL
 INSERT INTO sessions (session_id, project_path, project_name, summary, first_prompt,
     context_text, assistant_text, files_changed, commands_run, search_aliases,
     git_branch, created_at, modified_at, message_count, tags, keywords, source, indexed_at)
@@ -487,21 +489,27 @@ ON CONFLICT(session_id) DO UPDATE SET
 SQL
 }
 
+session_index_upsert() {
+    session_index_sql "$(_session_index_upsert_sql "$@")"
+}
+
 # ─── Upsert + FTS sync (for single-row operations like hooks) ───
 
 session_index_upsert_with_fts() {
-    session_index_upsert "$@"
     local session_id="$1"
     local sid_escaped
     sid_escaped=$(echo "$session_id" | sed "s/'/''/g")
 
-    # Remove old FTS entry, insert new one
-    session_index_sql <<SQL
+    # The row and its FTS entry in one sqlite3 call and one transaction: a failure part way exits
+    # before COMMIT, the connection closes and the row change rolls back with it, so the two never
+    # disagree. IMMEDIATE takes the write lock up front, where the busy timeout applies.
+    session_index_sql "BEGIN IMMEDIATE;
+$(_session_index_upsert_sql "$@")
 DELETE FROM sessions_fts WHERE session_id = '$sid_escaped';
 INSERT INTO sessions_fts (session_id, summary, first_prompt, tags, keywords, project_name, context_text, assistant_text, files_changed, commands_run, search_aliases)
     SELECT session_id, summary, first_prompt, tags, keywords, project_name, context_text, assistant_text, files_changed, commands_run, search_aliases
     FROM sessions WHERE session_id = '$sid_escaped';
-SQL
+COMMIT;"
 }
 
 # ─── Keyword Extraction ───────────────────────────────────

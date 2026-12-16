@@ -154,3 +154,10 @@ PY
     [ "$status" -ne 0 ]
     [ "$(q "SELECT summary FROM sessions WHERE session_id = '$SID';")" = "first summary" ]
 }
+
+@test "a richer source with no path of its own still takes the row's source, so a sweep cannot undo its prompt" {
+    upsert "$SID" /work/my-repo "" "" session-start
+    upsert "$SID" "" "" "End prompt" sessions-index
+    upsert "$SID" /work/my/repo "" "sweep prompt" session-sweep
+    [ "$(q "SELECT first_prompt || '|' || project_path || '|' || source FROM sessions WHERE session_id = '$SID';")" = "End prompt|/work/my-repo|sessions-index" ]
+}

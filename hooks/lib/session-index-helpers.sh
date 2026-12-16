@@ -408,12 +408,18 @@ _session_index_source_rank() {
     printf "(CASE %s.source WHEN 'sessions-index' THEN 4 WHEN 'session-start' THEN 3 WHEN 'session-sweep' THEN 3 WHEN 'workflow-sweep' THEN 3 WHEN 'transcript' THEN 3 WHEN 'history' THEN 2 WHEN 'history-legacy' THEN 1 ELSE 0 END)" "$1"
 }
 
-# Rank of a row's project_path: a recorded cwd beats a path decoded from a projects directory name
-# (every dash read as a slash) whatever the sources' ranks, and either beats an empty or unknown one.
-# `source` moves only with the path, so it always says which kind of path the row holds.
+# Kind of path a source writes: 10 for one decoded from a projects directory name (every dash read
+# as a slash), 20 for a recorded cwd.
+_session_index_path_kind() {
+    printf "(CASE WHEN %s.source IN ('session-sweep', 'workflow-sweep', 'transcript') THEN 10 ELSE 20 END)" "$1"
+}
+
+# Rank of a row's project_path: a recorded cwd beats a decoded path whatever the sources' ranks, and
+# either beats an empty or unknown one. `source` moves with the path, or between sources of the same
+# kind, so it always says which kind of path the row holds.
 _session_index_path_rank() {
-    printf "(CASE WHEN %s.project_path IN ('', 'unknown') THEN 0 WHEN %s.source IN ('session-sweep', 'workflow-sweep', 'transcript') THEN 10 ELSE 20 END + %s)" \
-        "$1" "$1" "$(_session_index_source_rank "$1")"
+    printf "(CASE WHEN %s.project_path IN ('', 'unknown') THEN 0 ELSE %s END + %s)" \
+        "$1" "$(_session_index_path_kind "$1")" "$(_session_index_source_rank "$1")"
 }
 
 # Prints the upsert statement for one row without running it, so a caller can put it in a
@@ -436,7 +442,7 @@ _session_index_upsert_sql() {
     local files_changed="${15:-}"
     local commands_run="${16:-}"
     local search_aliases="${17:-}"
-    local now wins path_wins
+    local now wins path_wins same_kind
     now=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
     # The one column pasted into the SQL unquoted, so it gets there only as digits.
     case "$message_count" in
@@ -444,6 +450,7 @@ _session_index_upsert_sql() {
     esac
     wins="$(_session_index_source_rank excluded) >= $(_session_index_source_rank sessions)"
     path_wins="$(_session_index_path_rank excluded) >= $(_session_index_path_rank sessions)"
+    same_kind="$(_session_index_path_kind excluded) = $(_session_index_path_kind sessions)"
 
     cat <<SQL
 INSERT INTO sessions (session_id, project_path, project_name, summary, first_prompt,
@@ -484,7 +491,7 @@ ON CONFLICT(session_id) DO UPDATE SET
     message_count = CASE WHEN excluded.message_count > sessions.message_count THEN excluded.message_count ELSE sessions.message_count END,
     tags          = CASE WHEN excluded.tags != '' THEN excluded.tags ELSE sessions.tags END,
     keywords      = CASE WHEN excluded.keywords != '' THEN excluded.keywords ELSE sessions.keywords END,
-    source        = CASE WHEN $wins AND $path_wins THEN excluded.source ELSE sessions.source END,
+    source        = CASE WHEN $wins AND ($path_wins OR $same_kind) THEN excluded.source ELSE sessions.source END,
     indexed_at    = '$now';
 SQL
 }

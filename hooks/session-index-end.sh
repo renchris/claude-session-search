@@ -47,8 +47,9 @@ fi
 # row already indexed. Decoding the directory name turns every dash into a slash, so it comes last.
 PROJECT_PATH="${CWD:-}"
 if [ -z "$PROJECT_PATH" ] && [ -n "$TRANSCRIPT_PATH" ] && [ -f "$TRANSCRIPT_PATH" ]; then
+    # jq picks the first match itself, so a cwd holding a newline arrives whole.
     PROJECT_PATH=$(head -50 "$TRANSCRIPT_PATH" 2>/dev/null | \
-        jq -r '(.cwd? // empty) | strings | select(length > 0)' 2>/dev/null | head -1 || true)
+        jq -rRn 'first(inputs | fromjson? | (.cwd? // empty) | strings | select(length > 0))' 2>/dev/null || true)
 fi
 if [ -z "$PROJECT_PATH" ]; then
     PROJECT_PATH=$(session_index_sql "SELECT project_path FROM sessions WHERE session_id = '$(echo "$SESSION_ID" | sed "s/'/''/g")' AND project_path NOT IN ('', 'unknown') LIMIT 1;" 2>/dev/null || true)

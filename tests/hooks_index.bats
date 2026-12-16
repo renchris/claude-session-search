@@ -192,3 +192,12 @@ PY
     done
     [ "$(cat "$HOME/calls/chunk")" = "1 1" ]
 }
+
+@test "SessionEnd keeps a transcript cwd that contains a newline whole" {
+    t="$HOME/.claude/projects/-x-a-b/$SID.jsonl"
+    mkdir -p "$(dirname "$t")"
+    jq -nc '{type: "user", message: {role: "user", content: "fix the parser"}, cwd: "/x/a\nb"}' >"$t"
+    run bash "$HOME/.claude/hooks/session-index-end.sh" <<<"{\"session_id\":\"$SID\",\"transcript_path\":\"$t\"}"
+    [ "$status" -eq 0 ]
+    [ "$(q "SELECT project_path = '/x/a' || char(10) || 'b' FROM sessions WHERE session_id = '$SID';")" = 1 ]
+}

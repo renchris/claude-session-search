@@ -31,11 +31,17 @@ here suppresses a security unit. A, C, D and F re-run whole and dedup against th
 | 2026-12-16 | `a3d9fa5` | Review follow-up: a recorded path that wins from a lower-ranked source takes its source along, so the next sweep keeps it |
 | 2026-12-16 | `e3d5ffb` | Review follow-up: a transcript path starting with a dash is read as a file by `dirname`, `head` and the chunker |
 | 2026-12-16 | `ff143eb`, `821caf1`, `3bbd949`, `d8cda81`, `09b32f9` | The 5 privately held security findings of the 2026-12-10 pass: helpers hand fields one per line and `message_count` reaches SQL only as digits; the transcript path reaches python as an argument; inline interpreters keep the working directory off `sys.path`; the index, its WAL/SHM and the log are created and kept at 0600 (a symlinked file's target is left alone). The `/tmp` launchd stderr part stays with plan C18 |
+| 2026-12-16 | `6421818` | Queue 2: any token that is not a pure FTS5 bareword is quoted (a `"` inside doubled), so `settings.json` and the `fly.io` synonym match instead of erroring |
+| 2026-12-16 | `62b1597` | Queue 4: backfill Phase 4 and 5 writes go through the busy-retry wrapper with a timeout, so a locked DB exits 5 |
+| 2026-12-16 | `494dff1` | Queue 7: the no-op bytecode pre-compile step is gone |
+| 2026-12-16 | `12b0f67` | Queue 8: install refuses a `python3` older than 3.10 (asked of python itself) before writing anything |
+| 2026-12-16 | `7596a75` | Queue 9: uninstall edits `settings.json` first and keeps the hook files when that edit fails |
+| 2026-12-16 | `b7b907c` | Queue 10: the plist contract test runs each plist's own `ProgramArguments` and parse-checks both plists |
+| 2026-12-16 | `00f9c57` | Queue 11: preview also reads `<sid>/transcript.jsonl` (flat file first), and a session id that is not a plain id reads nothing |
 
 ## Queued
 
-`docs/plans/EXHAUST_IMPROVEMENTS_2026-12-10.md` § Queue: items 2, 4, 7, 8, 9, 10 and 11 are in progress
-on a branch (next landing). Open:
+`docs/plans/EXHAUST_IMPROVEMENTS_2026-12-10.md` § Queue items 1-11 and 13 are landed. Open:
 
 - Item 12 (the sweep holds the index lock for its whole scan): needs the no-change tick time on a real
   transcript count, which no lens may measure (real `~/.claude` is out of bounds), and the lock

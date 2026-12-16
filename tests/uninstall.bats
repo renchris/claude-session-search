@@ -394,6 +394,37 @@ JSON
     calls launchctl | grep -qxF "$SWEEP_PLIST"
 }
 
+# hook_links_present: the four hook links settings.json registers are all still in place.
+hook_links_present() {
+    local link
+    for link in "${LINKS[@]:0:4}"; do
+        [ -L "$link" ] || { echo "removed: $link" >&2; return 1; }
+    done
+}
+
+@test "a failed settings edit keeps the hook files it still registers" {
+    seed_installed
+    mkdir "$SETTINGS.lock.d"
+    run --separate-stderr env __SESSION_SEARCH_LOCK_TRIES=3 "$REPO/uninstall.sh"
+    [ "$status" -eq 1 ]
+    hook_links_present
+    has "$output" "kept: settings.json still registers it"
+    [ ! -e "$BIN/claude-search" ]
+    jq -e '.hooks.SessionEnd | length == 1' "$SETTINGS"
+}
+
+@test "invalid JSON keeps the hook files too, and --dry-run says so" {
+    seed_installed
+    printf '{"hooks": \n' >"$SETTINGS"
+    run --separate-stderr "$REPO/uninstall.sh" --dry-run
+    [ "$status" -eq 0 ]
+    printf '%s\n' "$output" | grep -qxF "  skip   $HOOKS/session-index-end.sh (settings.json still registers it)"
+    printf '%s\n' "$output" | grep -qxF "  remove $BIN/claude-search"
+    run --separate-stderr "$REPO/uninstall.sh"
+    [ "$status" -eq 1 ]
+    hook_links_present
+}
+
 @test "a failed edit exits 1 and does not claim success" {
     seed_settings
     # A held lock is a failure css_settings_patch reports after its timeout.
@@ -571,7 +602,8 @@ expected_rows() {
     assert_one_json_doc
     printf '%s' "$output" | jq -e --arg settings "$SETTINGS" '
         (.results[] | select(.id == $settings)) == {id: $settings, outcome: "failed", error: "not valid JSON"}
-        and .summary.failed == 1 and .summary.succeeded == 12'
+        and .summary.failed == 1 and .summary.succeeded == 8
+        and ([.results[] | select(.id | endswith("/hooks/session-index-end.sh")) | .outcome] == ["skipped"])'
 }
 
 @test "--json --dry-run changes nothing and reports planned rows" {

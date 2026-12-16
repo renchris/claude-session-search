@@ -236,7 +236,20 @@ plan_left_behind() {
 print_plan() {
     local path
     echo "Plan:"
-    for path in "${HOOK_LINKS[@]}" "${BIN_LINKS[@]}"; do
+    settings_state
+    for path in "${HOOK_LINKS[@]}"; do
+        # settings.json can't be edited, so a real run keeps the hook files it registers.
+        case "$STATE" in
+            invalid | no_jq)
+                if [ -L "$path" ] || [ -e "$path" ]; then
+                    plan_row skip "$path" "settings.json still registers it" skipped
+                    continue
+                fi
+                ;;
+        esac
+        plan_link "$path"
+    done
+    for path in "${BIN_LINKS[@]}"; do
         plan_link "$path"
     done
     if pyc_present; then
@@ -244,7 +257,6 @@ print_plan() {
     else
         plan_row absent "$PYC_PATTERN" "" not_found
     fi
-    settings_state
     case "$STATE" in
         edit) plan_row edit "$SETTINGS" "remove hook entries, keep a backup" planned ;;
         clean) plan_row skip "$SETTINGS" "no hook entries" not_found ;;
@@ -310,21 +322,10 @@ remove_pyc() {
     fi
 }
 
-echo "Hooks:"
-for path in "${HOOK_LINKS[@]}"; do
-    remove_symlink "$path"
-done
-
-echo ""
-echo "Bin:"
-for path in "${BIN_LINKS[@]}"; do
-    remove_symlink "$path"
-done
-remove_pyc
-
 # ─── Remove Hook Entries from settings.json ───────────────
+# Before the hook files: a failed edit leaves them in place, so no hook is registered against a
+# missing file.
 
-echo ""
 echo "Settings:"
 
 settings_state
@@ -366,6 +367,26 @@ case "$STATE" in
         fi
         ;;
 esac
+
+# ─── Remove Symlinks and Compiled Files ──────────────────
+
+echo ""
+echo "Hooks:"
+for path in "${HOOK_LINKS[@]}"; do
+    if [ "$status" != 0 ] && { [ -L "$path" ] || [ -e "$path" ]; }; then
+        echo "  - $path (kept: settings.json still registers it)"
+        record "$path" skipped
+    else
+        remove_symlink "$path"
+    fi
+done
+
+echo ""
+echo "Bin:"
+for path in "${BIN_LINKS[@]}"; do
+    remove_symlink "$path"
+done
+remove_pyc
 
 # ─── Unload LaunchAgents ──────────────────────────────────
 

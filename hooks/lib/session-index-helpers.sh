@@ -415,8 +415,8 @@ _session_index_path_kind() {
 }
 
 # Rank of a row's project_path: a recorded cwd beats a decoded path whatever the sources' ranks, and
-# either beats an empty or unknown one. `source` moves with the path, or between sources of the same
-# kind, so it always says which kind of path the row holds.
+# either beats an empty or unknown one. `source` moves to a winning source of the same kind, or to
+# any source whose path of the other kind wins, so it always says which kind of path the row holds.
 _session_index_path_rank() {
     printf "(CASE WHEN %s.project_path IN ('', 'unknown') THEN 0 ELSE %s END + %s)" \
         "$1" "$(_session_index_path_kind "$1")" "$(_session_index_source_rank "$1")"
@@ -491,7 +491,7 @@ ON CONFLICT(session_id) DO UPDATE SET
     message_count = CASE WHEN excluded.message_count > sessions.message_count THEN excluded.message_count ELSE sessions.message_count END,
     tags          = CASE WHEN excluded.tags != '' THEN excluded.tags ELSE sessions.tags END,
     keywords      = CASE WHEN excluded.keywords != '' THEN excluded.keywords ELSE sessions.keywords END,
-    source        = CASE WHEN $wins AND ($path_wins OR $same_kind) THEN excluded.source ELSE sessions.source END,
+    source        = CASE WHEN ($wins AND ($path_wins OR $same_kind)) OR ($path_wins AND NOT ($same_kind)) THEN excluded.source ELSE sessions.source END,
     indexed_at    = '$now';
 SQL
 }

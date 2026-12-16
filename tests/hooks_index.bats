@@ -211,3 +211,10 @@ PY
     [ "$status" -eq 0 ]
     [ "$(q "SELECT first_prompt FROM sessions WHERE session_id = '$SID';")" = "Review parser" ]
 }
+
+@test "a recorded path that wins from a lower source takes the source with it, so the next sweep keeps it" {
+    upsert "$SID" /work/foo/bar "" "sweep prompt" session-sweep
+    upsert "$SID" /work/foo-bar "" "history prompt" history
+    upsert "$SID" /work/foo/bar "" "sweep prompt 2" session-sweep
+    [ "$(q "SELECT project_path FROM sessions WHERE session_id = '$SID';")" = "/work/foo-bar" ]
+}

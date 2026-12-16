@@ -201,3 +201,13 @@ PY
     [ "$status" -eq 0 ]
     [ "$(q "SELECT project_path = '/x/a' || char(10) || 'b' FROM sessions WHERE session_id = '$SID';")" = 1 ]
 }
+
+@test "SessionEnd keeps the sessions-index first prompt when the summary is empty and the transcript has none" {
+    d="$HOME/.claude/projects/-x-my-repo"
+    mkdir -p "$d"
+    jq -nc --arg sid "$SID" '{entries: [{sessionId: $sid, summary: "", firstPrompt: "Review parser", messageCount: 3}]}' >"$d/sessions-index.json"
+    jq -nc '{type: "assistant", message: {role: "assistant", content: [{type: "text", text: "ok"}]}}' >"$d/$SID.jsonl"
+    run bash "$HOME/.claude/hooks/session-index-end.sh" <<<"{\"session_id\":\"$SID\",\"transcript_path\":\"$d/$SID.jsonl\",\"cwd\":\"/x/my-repo\"}"
+    [ "$status" -eq 0 ]
+    [ "$(q "SELECT first_prompt FROM sessions WHERE session_id = '$SID';")" = "Review parser" ]
+}

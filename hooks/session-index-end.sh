@@ -71,8 +71,8 @@ if [ -n "$PROJECT_DIR" ]; then
     fi
 fi
 
-# Fallback: extract from transcript first lines
-if [ -z "$SUMMARY" ] && [ -n "$TRANSCRIPT_PATH" ] && [ -f "$TRANSCRIPT_PATH" ]; then
+# Fallback when sessions-index gave no first prompt: extract from transcript first lines
+if [ -z "$FIRST_PROMPT" ] && [ -n "$TRANSCRIPT_PATH" ] && [ -f "$TRANSCRIPT_PATH" ]; then
     # First user message from transcript JSONL: content is a string or an array of parts, of
     # which only text parts count. Tool results and <command> wrappers are skipped, as in
     # session_index_extract_context.

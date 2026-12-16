@@ -28,6 +28,8 @@ here suppresses a security unit. A, C, D and F re-run whole and dedup against th
 | 2026-12-16 | `7fd035c`, `746d61f`, `d280f0b` | Queue 6: SessionEnd chunks its own session in the background (session id checked, `python3 -E -s`) |
 | 2026-12-16 | `b0b6f85` | Queue 13: a hook's row and its FTS entry are written in one transaction |
 | 2026-12-16 | `5ec2cc7` | Review follow-up: a transcript cwd containing a newline is kept whole |
+| 2026-12-16 | `a3d9fa5` | Review follow-up: a recorded path that wins from a lower-ranked source takes its source along, so the next sweep keeps it |
+| 2026-12-16 | `e3d5ffb` | Review follow-up: a transcript path starting with a dash is read as a file by `dirname`, `head` and the chunker |
 | 2026-12-16 | `ff143eb`, `821caf1`, `3bbd949`, `d8cda81`, `09b32f9` | The 5 privately held security findings of the 2026-12-10 pass: helpers hand fields one per line and `message_count` reaches SQL only as digits; the transcript path reaches python as an argument; inline interpreters keep the working directory off `sys.path`; the index, its WAL/SHM and the log are created and kept at 0600 (a symlinked file's target is left alone). The `/tmp` launchd stderr part stays with plan C18 |
 
 ## Queued

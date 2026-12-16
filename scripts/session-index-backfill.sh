@@ -274,6 +274,29 @@ else
     _UI_PHASE_LINES=true
 fi
 
+# _backfill_write_stdin: runs the SQL on stdin, again while the DB stays locked. For the writes too
+# big for session_index_sql, which re-passes its SQL as one argument where Linux caps one argument at
+# 128 KiB. The SQL is read once, so every retry sends all of it.
+_backfill_write_stdin() {
+    local sql
+    sql="$(cat)"
+    session_index_retry_busy _backfill_write_once "$sql"
+}
+
+# _backfill_write_once SQL: one try, with a locked DB returned as 5 on every sqlite3 build, as
+# session_index_sql does. A function argument is not exec'd, so the 128 KiB cap does not apply.
+# -cmd sets the timeout before stdin is read, whatever the SQL itself carries.
+_backfill_write_once() {
+    local rc=0 err
+    { err="$(printf '%s\n' "$1" | sqlite3 -cmd ".timeout $SESSION_INDEX_BUSY_TIMEOUT" "$SESSION_INDEX_DB" 2>&1 1>&3 3>&-)" || rc=$?; } 3>&1
+    [ -z "$err" ] || printf '%s\n' "$err" >&2
+    case "$rc:$err" in
+        0:* | 5:*) ;;
+        *"database is locked"*) rc=5 ;;
+    esac
+    return "$rc"
+}
+
 # ─── Cleanup ───────────────────────────────────────────────
 # Here and not in the helpers or the UI library, whose traps the hooks and install.sh depend on.
 
@@ -779,7 +802,7 @@ else
             # These writes keep stdin, not session_index_sql: its stdin mode re-passes the SQL as one
             # argument, and Linux caps one argument at 128 KiB, under the largest row.
             if [ -n "$exists" ]; then
-                sqlite3 "$SESSION_INDEX_DB" <<SQL
+                _backfill_write_stdin <<SQL
 .timeout $SESSION_INDEX_BUSY_TIMEOUT
 UPDATE sessions SET
     context_text = '$ctx_escaped',
@@ -809,7 +832,7 @@ SQL
                 keywords=$(session_index_extract_keywords "$context_text" 2>/dev/null || echo "")
                 kw_escaped=$(echo "$keywords" | sed "s/'/''/g")
 
-                sqlite3 "$SESSION_INDEX_DB" <<SQL
+                _backfill_write_stdin <<SQL
 .timeout $SESSION_INDEX_BUSY_TIMEOUT
 INSERT OR IGNORE INTO sessions (session_id, project_path, project_name, summary, first_prompt,
     context_text, assistant_text, files_changed, commands_run,
@@ -955,7 +978,7 @@ else
         cr_escaped=$(echo "$commands_run" | sed "s/'/''/g")
         sid_escaped=$(echo "$sid" | sed "s/'/''/g")
 
-        sqlite3 "$SESSION_INDEX_DB" <<SQL
+        _backfill_write_stdin <<SQL
 .timeout $SESSION_INDEX_BUSY_TIMEOUT
 UPDATE sessions SET
     assistant_text = '$at_escaped',

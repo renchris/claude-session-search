@@ -221,18 +221,20 @@ sys.exit(0 if 0 <= hide < show else 1)
 # ─── Busy timeout and lock ───────────────────────────────
 
 @test "every sqlite3 call in backfill sets a timeout" {
-    # The wrapper is the rule. The heredocs and -separator can't use it, so each carries .timeout.
+    # The wrapper is the rule. The heredocs go through the stdin writer, which sets it with -cmd, and
+    # each carries .timeout too; -separator can't use the wrapper, so it carries .timeout.
     run awk '
         expect { if ($0 != ".timeout $SESSION_INDEX_BUSY_TIMEOUT") print "no timeout after line " NR - 1; expect = 0 }
+        /^[[:space:]]*_backfill_write_stdin <<SQL$/ { heredocs++; expect = 1 }
         /sqlite3[[:space:]]+(-|"|\$)/ {
-            if ($0 ~ /<<SQL$/) { heredocs++; expect = 1 }
+            if ($0 ~ /sqlite3 -cmd ".timeout \$SESSION_INDEX_BUSY_TIMEOUT" "\$SESSION_INDEX_DB"/) stdin++
             else if ($0 ~ /sqlite3 -separator .* ".timeout \$SESSION_INDEX_BUSY_TIMEOUT"/) separators++
             else print "raw call at line " NR ": " $0
         }
-        END { print heredocs + 0, "heredocs", separators + 0, "separator" }
+        END { print heredocs + 0, "heredocs", stdin + 0, "stdin", separators + 0, "separator" }
     ' "$BACKFILL"
     [ "$status" -eq 0 ]
-    [ "$output" = "3 heredocs 1 separator" ]
+    [ "$output" = "3 heredocs 1 stdin 1 separator" ]
 }
 
 @test "init_db runs after the lock" {
@@ -259,6 +261,45 @@ sys.exit(0 if 0 <= hide < show else 1)
     run --separate-stderr env SESSION_INDEX_BUSY_TIMEOUT=10 "$BACKFILL" --quiet
     [ "$status" -eq 5 ]
     lacks "$stderr" "Retrying automatically"
+}
+
+# locked_run_reaches <phase>: under a held write lock, backfill gets as far as that phase's write,
+# retries it, and exits 5 like every other locked write. Its earlier phases have nothing to write.
+locked_run_reaches() {
+    hold_write_lock
+    run --separate-stderr env SESSION_INDEX_BUSY_TIMEOUT=10 "$BACKFILL" --json
+    [ "$status" -eq 5 ]
+    [ "$(printf '%s' "$output" | jq -r .phase)" = "$1" ]
+    [ "$(printf '%s\n' "$stderr" | grep -c 'Retrying automatically…')" -eq 1 ]
+    [ "$(printf '%s\n' "$stderr" | grep -c 'database is locked')" -eq 4 ]
+}
+
+@test "a locked DB in Phase 4's insert of a new session retries, then exits 5" {
+    "$BACKFILL" --quiet >/dev/null
+    seed_transcript 11111111-1111-1111-1111-111111111111
+    locked_run_reaches "Phase 4: Transcript enrichment"
+    ! indexed 11111111-1111-1111-1111-111111111111
+}
+
+@test "a locked DB in Phase 4's update of a known session retries, then exits 5" {
+    "$BACKFILL" --quiet >/dev/null
+    db "INSERT INTO sessions (session_id, project_path, project_name, created_at, modified_at, indexed_at)
+        VALUES ('11111111-1111-1111-1111-111111111111', '/p', 'p', 'x', 'x', 'x');"
+    seed_transcript 11111111-1111-1111-1111-111111111111
+    locked_run_reaches "Phase 4: Transcript enrichment"
+    [ "$(db "SELECT context_text FROM sessions WHERE session_id='11111111-1111-1111-1111-111111111111';")" = "" ]
+}
+
+@test "a locked DB in Phase 5's gap-fill retries, then exits 5" {
+    "$BACKFILL" --quiet >/dev/null
+    # Not a UUID, so Phase 4 passes over it and only Phase 5 finds its transcript.
+    db "INSERT INTO sessions (session_id, project_path, project_name, created_at, modified_at, indexed_at)
+        VALUES ('gap-one', '/p', 'p', 'x', 'x', 'x');"
+    # Phase 5 keeps only assistant text over 30 characters.
+    printf '%s\n' '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"the parser bug is fixed and its test passes now"}]}}' \
+        >"$PROJECT/gap-one.jsonl"
+    locked_run_reaches "Phase 5: Enrichment gap-fill"
+    [ "$(db "SELECT assistant_text FROM sessions WHERE session_id='gap-one';")" = "" ]
 }
 
 @test "a command that stops being locked succeeds, and only a lock is retried" {

@@ -293,7 +293,7 @@ remove_symlink() {
     fi
 }
 
-# install.sh compiles session-search.py next to its link, so these go with it.
+# Earlier versions of install.sh compiled session-search.py next to its link, so these go with it.
 remove_pyc() {
     local file
     if pyc_present; then

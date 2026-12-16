@@ -175,3 +175,20 @@ PY
     sleep 2
     [ ! -e "$HOME/calls/chunk" ]
 }
+
+@test "SessionEnd runs the chunker with PYTHONPATH and user site-packages ignored" {
+    cat >"$HOME/.claude/bin/session-index-chunk.py" <<'PY'
+import os, sys
+with open(os.path.join(os.environ["HOME"], "calls", "chunk"), "a") as f:
+    f.write("%d %d\n" % (sys.flags.ignore_environment, sys.flags.no_user_site))
+PY
+    t="$HOME/.claude/projects/-x-my-repo/$SID.jsonl"
+    transcript "$t" "fix the parser"
+    PYTHONPATH="$HOME/nowhere" run bash "$HOME/.claude/hooks/session-index-end.sh" 3>&- <<<"{\"session_id\":\"$SID\",\"transcript_path\":\"$t\",\"cwd\":\"/x/my-repo\"}"
+    [ "$status" -eq 0 ]
+    for _ in $(seq 1 100); do
+        [ -s "$HOME/calls/chunk" ] && break
+        sleep 0.1
+    done
+    [ "$(cat "$HOME/calls/chunk")" = "1 1" ]
+}

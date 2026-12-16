@@ -131,7 +131,8 @@ session_index_log "Indexed session $SESSION_ID ($PROJECT_NAME, ${MSG_COUNT} msgs
 # hook stays fast; output goes to the log and a failure is left for backfill to retry. The chunker
 # takes no index lock of its own, so release ours first and keep the child off fd 9, where a held
 # flock would otherwise outlive this hook. Only an id the chunker cannot read as an option (one
-# starting with a dash, such as --backfill, would chunk every session).
+# starting with a dash, such as --backfill, would chunk every session), and -E -s so PYTHONPATH and
+# user site-packages cannot shadow its imports.
 CHUNK_SCRIPT="$HOME/.claude/bin/session-index-chunk.py"
 CHUNK_ID_OK=0
 case "$SESSION_ID" in
@@ -140,7 +141,7 @@ case "$SESSION_ID" in
 esac
 if [ "$CHUNK_ID_OK" = 1 ] && [ -f "$CHUNK_SCRIPT" ] && [ -n "$TRANSCRIPT_PATH" ] && [ -f "$TRANSCRIPT_PATH" ]; then
     session_index_unlock
-    nohup python3 "$CHUNK_SCRIPT" "$SESSION_ID" --transcript "$TRANSCRIPT_PATH" \
+    nohup python3 -E -s "$CHUNK_SCRIPT" "$SESSION_ID" --transcript "$TRANSCRIPT_PATH" \
         </dev/null >>"$SESSION_INDEX_LOG" 2>&1 9>&- &
 fi
 exit 0

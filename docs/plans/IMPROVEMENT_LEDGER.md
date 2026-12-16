@@ -22,10 +22,24 @@ here suppresses a security unit. A, C, D and F re-run whole and dedup against th
 | Date | Commit | Item |
 |---|---|---|
 | 2026-12-10 | `908fc20` | README privacy note overstated picker API calls |
+| 2026-12-16 | `3847969`, `c6a9666` | Queue 1: sources rank by an explicit priority, and a recorded cwd beats a path decoded from a projects directory name; the row's source moves with its path kind |
+| 2026-12-16 | `13e0356`, `c5430e3` | Queue 3: the SessionEnd first-prompt fallback reads `user` lines, and never blanks a prompt sessions-index supplied |
+| 2026-12-16 | `dab3d95` | Queue 5: the uncalled `session_index_stats` and `session_index_rebuild_chunks_fts` are gone |
+| 2026-12-16 | `7fd035c`, `746d61f`, `d280f0b` | Queue 6: SessionEnd chunks its own session in the background (session id checked, `python3 -E -s`) |
+| 2026-12-16 | `b0b6f85` | Queue 13: a hook's row and its FTS entry are written in one transaction |
+| 2026-12-16 | `5ec2cc7` | Review follow-up: a transcript cwd containing a newline is kept whole |
+| 2026-12-16 | `ff143eb`, `821caf1`, `3bbd949`, `d8cda81`, `09b32f9` | The 5 privately held security findings of the 2026-12-10 pass: helpers hand fields one per line and `message_count` reaches SQL only as digits; the transcript path reaches python as an argument; inline interpreters keep the working directory off `sys.path`; the index, its WAL/SHM and the log are created and kept at 0600 (a symlinked file's target is left alone). The `/tmp` launchd stderr part stays with plan C18 |
 
 ## Queued
 
-`docs/plans/EXHAUST_IMPROVEMENTS_2026-12-10.md` § Queue, items 1-14.
+`docs/plans/EXHAUST_IMPROVEMENTS_2026-12-10.md` § Queue: items 2, 4, 7, 8, 9, 10 and 11 are in progress
+on a branch (next landing). Open:
+
+- Item 12 (the sweep holds the index lock for its whole scan): needs the no-change tick time on a real
+  transcript count, which no lens may measure (real `~/.claude` is out of bounds), and the lock
+  primitive itself waits on plan C10.
+- Item 14 (the plists set no `PATH`): the plist content is owned jointly with claude-infrastructure
+  (plan C18, operator decision); a `PATH` key has to land in both repos at once.
 
 ## Rejected, by design or duplicate
 

@@ -33,6 +33,8 @@ transcript() {
 }
 
 @test "a sweep never replaces the cwd the start hook recorded with a decoded directory name" {
+    # The sweep is macOS-only (BSD stat -f, no GNU branch by design); CI runs it on macOS.
+    [ "$(uname)" = Darwin ] || skip "the sweep is macOS-only"
     upsert "$SID" /x/my-repo "" "" session-start
     transcript "$HOME/.claude/projects/-x-my-repo/$SID.jsonl" "fix the parser"
     run bash "$HOME/.claude/hooks/session-index-sweep.sh"

@@ -96,6 +96,8 @@ short_assistant_transcript() {
 }
 
 @test "sweep: no long assistant text keeps files_changed and commands_run in their columns" {
+    # The sweep is macOS-only (BSD stat -f, no GNU branch by design); CI runs it on macOS.
+    [ "$(uname)" = Darwin ] || skip "the sweep is macOS-only"
     short_assistant_transcript "$PROJECT/$SID.jsonl"
     run bash "$SWEEP"
     [ "$status" -eq 0 ]
@@ -176,6 +178,8 @@ no_shadow_marker() {
 }
 
 @test "sweep: a json.py in its working directory is never imported, workflow files included" {
+    # The sweep is macOS-only (BSD stat -f, no GNU branch by design); CI runs it on macOS.
+    [ "$(uname)" = Darwin ] || skip "the sweep is macOS-only"
     shadow_dir "$HOME/work"
     short_assistant_transcript "$PROJECT/$SID.jsonl"
     mkdir -p "$PROJECT/$SID/workflows"
@@ -224,8 +228,10 @@ mode() {
     run bash -c 'umask 022; source "$1"; session_index_init_db' _ "$HELPERS"
     [ "$status" -eq 0 ]
     [ "$(mode "$DB")" = 600 ]
-    [ "$(mode "$DB-wal")" = 600 ]
-    [ "$(mode "$DB-shm")" = 600 ]
+    # SQLite may checkpoint and delete the WAL files when init_db's connection closes (builds
+    # differ); either way none is left readable by others.
+    [ ! -e "$DB-wal" ] || [ "$(mode "$DB-wal")" = 600 ]
+    [ ! -e "$DB-shm" ] || [ "$(mode "$DB-shm")" = 600 ]
     [ "$(mode "$HOME/.claude/logs/session-index.log")" = 600 ]
 }
 

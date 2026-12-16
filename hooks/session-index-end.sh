@@ -130,9 +130,15 @@ session_index_log "Indexed session $SESSION_ID ($PROJECT_NAME, ${MSG_COUNT} msgs
 # Chunk this session for --deep-search now rather than at the next full backfill. Detached so the
 # hook stays fast; output goes to the log and a failure is left for backfill to retry. The chunker
 # takes no index lock of its own, so release ours first and keep the child off fd 9, where a held
-# flock would otherwise outlive this hook.
+# flock would otherwise outlive this hook. Only an id the chunker cannot read as an option (one
+# starting with a dash, such as --backfill, would chunk every session).
 CHUNK_SCRIPT="$HOME/.claude/bin/session-index-chunk.py"
-if [ -f "$CHUNK_SCRIPT" ] && [ -n "$TRANSCRIPT_PATH" ] && [ -f "$TRANSCRIPT_PATH" ]; then
+CHUNK_ID_OK=0
+case "$SESSION_ID" in
+    -* | *[!0-9A-Za-z_-]*) ;;
+    *) CHUNK_ID_OK=1 ;;
+esac
+if [ "$CHUNK_ID_OK" = 1 ] && [ -f "$CHUNK_SCRIPT" ] && [ -n "$TRANSCRIPT_PATH" ] && [ -f "$TRANSCRIPT_PATH" ]; then
     session_index_unlock
     nohup python3 "$CHUNK_SCRIPT" "$SESSION_ID" --transcript "$TRANSCRIPT_PATH" \
         </dev/null >>"$SESSION_INDEX_LOG" 2>&1 9>&- &

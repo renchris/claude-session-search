@@ -161,3 +161,17 @@ PY
     upsert "$SID" /work/my/repo "" "sweep prompt" session-sweep
     [ "$(q "SELECT first_prompt || '|' || project_path || '|' || source FROM sessions WHERE session_id = '$SID';")" = "End prompt|/work/my-repo|sessions-index" ]
 }
+
+@test "SessionEnd never hands the chunker a session id it would read as an option" {
+    cat >"$HOME/.claude/bin/session-index-chunk.py" <<'PY'
+import os, sys
+with open(os.path.join(os.environ["HOME"], "calls", "chunk"), "a") as f:
+    f.write(" ".join(sys.argv[1:]) + "\n")
+PY
+    t="$HOME/.claude/projects/-x-my-repo/--backfill.jsonl"
+    transcript "$t" "fix the parser"
+    run bash "$HOME/.claude/hooks/session-index-end.sh" 3>&- <<<"{\"session_id\":\"--backfill\",\"transcript_path\":\"$t\",\"cwd\":\"/x/my-repo\"}"
+    [ "$status" -eq 0 ]
+    sleep 2
+    [ ! -e "$HOME/calls/chunk" ]
+}

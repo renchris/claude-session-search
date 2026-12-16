@@ -152,15 +152,44 @@ sys.exit(128 - rc if rc < 0 else rc)
     assert_no_ansi
 }
 
-@test "plist path: the installed link through head -50 exits 0 and records last_backfill" {
-    local link="$CLAUDE_HOME/bin/session-index-backfill.sh" log="$BATS_TEST_TMPDIR/plist.log"
-    [ -L "$link" ]
+# run_plist <plist>: runs the plist's own ProgramArguments, as launchd would, under this HOME.
+# plistlib and not plutil, so it reads the same on Linux CI; a plist that doesn't parse fails here.
+run_plist() {
+    "$REAL_PYTHON" -I -c '
+import plistlib, subprocess, sys
+with open(sys.argv[1], "rb") as f:
+    argv = plistlib.load(f)["ProgramArguments"]
+sys.exit(subprocess.run(argv, stdin=subprocess.DEVNULL).returncode)
+' "$1"
+}
+
+@test "both repo plists parse, and the installed copies are them" {
+    local name
+    for name in com.claude.session-search-backfill.plist com.claude.session-search-sweep.plist; do
+        "$REAL_PYTHON" -I -c 'import plistlib, sys; plistlib.load(open(sys.argv[1], "rb"))' \
+            "$REPO/config/$name"
+        cmp "$REPO/config/$name" "$HOME/Library/LaunchAgents/$name"
+    done
+}
+
+@test "the backfill plist's own command exits 0, logs its verdict and records last_backfill" {
+    local log="$CLAUDE_HOME/logs/backfill-scheduled.log"
     sqlite3 "$DB" "DELETE FROM meta WHERE key = 'last_backfill'"
-    run bash -c '"$1" --quiet 2>&1 | head -50 >>"$2"; echo "${PIPESTATUS[0]}"' _ "$link" "$log"
+    rm -f "$log"
+    run run_plist "$HOME/Library/LaunchAgents/com.claude.session-search-backfill.plist"
     [ "$status" -eq 0 ]
-    [ "$output" = 0 ]
-    [ "$(wc -l <"$log")" -lt 50 ]
+    [ "$(wc -l <"$log")" -le 51 ]
+    has "$(tail -1 "$log")" "verdict=ok rc=0 script=$COPY/scripts/session-index-backfill.sh"
     [ -n "$(sqlite3 "$DB" "SELECT value FROM meta WHERE key = 'last_backfill'")" ]
+}
+
+@test "the sweep plist's own command exits 0 and writes its log" {
+    local log="$CLAUDE_HOME/logs/sweep-daemon.log"
+    rm -f "$log"
+    run run_plist "$HOME/Library/LaunchAgents/com.claude.session-search-sweep.plist"
+    [ "$status" -eq 0 ]
+    [ -f "$log" ]
+    [ "$(wc -l <"$log")" -le 20 ]
 }
 
 @test "session-index-chunk.py --backfill and --backfill --since 7 exit 0 through the link" {

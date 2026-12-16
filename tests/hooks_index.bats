@@ -129,7 +129,7 @@ PY
         [ -s "$HOME/calls/chunk" ] && break
         sleep 0.1
     done
-    [ "$(cat "$HOME/calls/chunk")" = "$SID --transcript $t" ]
+    [ "$(cat "$HOME/calls/chunk")" = "$SID --transcript=$t" ]
 }
 
 @test "SessionEnd without an installed chunk script starts nothing" {
@@ -217,4 +217,13 @@ PY
     upsert "$SID" /work/foo-bar "" "history prompt" history
     upsert "$SID" /work/foo/bar "" "sweep prompt 2" session-sweep
     [ "$(q "SELECT project_path FROM sessions WHERE session_id = '$SID';")" = "/work/foo-bar" ]
+}
+
+@test "SessionEnd reads a relative transcript name that starts with a dash" {
+    d="$HOME/.claude/projects/-x-my-repo"
+    transcript "$d/-t.jsonl" "fix the parser"
+    cd "$d"
+    run bash "$HOME/.claude/hooks/session-index-end.sh" <<<"{\"session_id\":\"$SID\",\"transcript_path\":\"-t.jsonl\"}"
+    [ "$status" -eq 0 ]
+    [ "$(q "SELECT project_path || '|' || first_prompt FROM sessions WHERE session_id = '$SID';")" = "/x/my-repo|fix the parser" ]
 }

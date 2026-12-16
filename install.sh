@@ -250,6 +250,15 @@ if [ ${#MISSING[@]} -gt 0 ]; then
         "Install it with your system package manager, then re-run" "$REPO_WORD/install.sh"
 fi
 
+# The engine needs 3.10 (stock macOS python3 is 3.9, which fails at import), so check before writing.
+# Python compares its own version: no version string is parsed here. The string is only for the message.
+if ! python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null; then
+    PYTHON_VERSION="$(python3 -c 'import platform; print(platform.python_version())' 2>/dev/null || true)"
+    _inst_fail old_python \
+        "Can't install. claude-session-search needs Python 3.10 or newer, and $(command -v python3) is Python ${PYTHON_VERSION:-of an unknown version}." \
+        "Install Python 3.10 or newer, put it first on PATH, then re-run" "$REPO_WORD/install.sh"
+fi
+
 if ! FTS5_ERROR="$(sqlite3 :memory: "CREATE VIRTUAL TABLE t USING fts5(c);" ".quit" 2>&1)"; then
     FTS5_HEADLINE="Can't create an FTS5 table with $(command -v sqlite3)."$'\n'"    $FTS5_ERROR"
     if command -v brew &>/dev/null; then

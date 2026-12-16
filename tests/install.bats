@@ -513,6 +513,38 @@ JSON
     has "$stderr" "$REPO/install.sh"
 }
 
+# stub_python_version <version> <rc>: python3 exits rc when asked whether it is at least some version,
+# prints the version when asked for it, and is the real one for everything else.
+stub_python_version() {
+    _write_stub python3 <<STUB
+case "\$*" in
+    *"version_info >="*) exit $2 ;;
+    *version_info* | *python_version*) echo $1; exit 0 ;;
+esac
+exec "\$HOME/tools/python3" "\$@"
+STUB
+}
+
+@test "a python3 older than 3.10 stops the install, names its version and writes nothing" {
+    use_fast_repo
+    # A patch number too, so a parser that reads the minor as "9.1" fails here.
+    stub_python_version 3.9.1 1
+    tree_snapshot
+    run --separate-stderr "$INSTALL"
+    [ "$status" -eq 1 ]
+    has "$stderr" "needs Python 3.10 or newer"
+    has "$stderr" "$HOME/stubs/python3 is Python 3.9.1."
+    assert_tree_unchanged
+}
+
+@test "a python3 of 3.10 passes the version check" {
+    use_fast_repo
+    stub_python_version 3.10.4 0
+    run --separate-stderr "$INSTALL"
+    [ "$status" -eq 0 ]
+    lacks "$stderr" "Python 3.10 or newer"
+}
+
 @test "no FTS5 shows sqlite's own message and the brew recovery" {
     _write_stub sqlite3 <<'STUB'
 echo 'Error: no such module: fts5' >&2

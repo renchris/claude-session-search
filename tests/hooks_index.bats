@@ -229,3 +229,45 @@ PY
     [ "$status" -eq 0 ]
     [ "$(q "SELECT project_path || '|' || first_prompt FROM sessions WHERE session_id = '$SID';")" = "/x/my-repo|fix the parser" ]
 }
+
+# SessionEnd with no cwd recorded anywhere decodes the directory name. Written as 'sessions-index' that
+# path ranked as a recorded cwd of the top source, so no later start hook could correct it.
+# decoded_end_then_start [swept]: SessionEnd over a transcript with no cwd, then the session resumes.
+decoded_end_then_start() {
+    local t="$HOME/.claude/projects/-x-my-repo/$SID.jsonl"
+    transcript "$t" "fix the parser today"
+    jq -c 'del(.cwd)' "$t" >"$t.tmp" && mv "$t.tmp" "$t"
+    [ "${1:-}" != swept ] || bash "$HOME/.claude/hooks/session-index-sweep.sh"
+    bash "$HOME/.claude/hooks/session-index-end.sh" <<<"{\"session_id\":\"$SID\",\"transcript_path\":\"$t\"}"
+    [ "$(q "SELECT project_path FROM sessions WHERE session_id = '$SID';")" = "/x/my/repo" ] \
+        || { echo "after SessionEnd: $(q "SELECT project_path FROM sessions WHERE session_id = '$SID';")"; return 1; }
+    upsert "$SID" /x/my-repo "" "" session-start   # the session is resumed
+    [ "$(q "SELECT project_path || '|' || project_name || '|' || first_prompt FROM sessions WHERE session_id = '$SID';")" = "/x/my-repo|my-repo|fix the parser today" ] \
+        || { echo "after the resume: $(q "SELECT project_path FROM sessions WHERE session_id = '$SID';")"; return 1; }
+}
+
+@test "a path SessionEnd had to decode gives way to a cwd recorded later" {
+    decoded_end_then_start
+}
+
+@test "a path the sweep decoded stays a decoded one through SessionEnd" {
+    # The sweep is macOS-only (BSD stat -f, no GNU branch by design); CI runs it on macOS.
+    [ "$(uname)" = Darwin ] || skip "the sweep is macOS-only"
+    decoded_end_then_start swept
+}
+
+@test "SessionEnd's decoded path never replaces a recorded cwd its row lookup could not read" {
+    local t="$HOME/.claude/projects/-x-my-repo/$SID.jsonl"
+    upsert "$SID" /x/my-repo "" "" session-start
+    transcript "$t" "fix the parser today"
+    jq -c 'del(.cwd)' "$t" >"$t.tmp" && mv "$t.tmp" "$t"
+    # The row lookup meets a busy index; every other statement reaches the real sqlite3.
+    _write_stub sqlite3 <<'STUB'
+case "$*" in *"SELECT project_path FROM sessions"*) echo "database is locked" >&2; exit 5 ;; esac
+exec "$HOME/tools/sqlite3" "$@"
+STUB
+    run bash "$HOME/.claude/hooks/session-index-end.sh" <<<"{\"session_id\":\"$SID\",\"transcript_path\":\"$t\"}"
+    [ "$status" -eq 0 ]
+    grep -q "SELECT project_path FROM sessions" "$HOME/calls/sqlite3"
+    [ "$(q "SELECT project_path || '|' || first_prompt FROM sessions WHERE session_id = '$SID';")" = "/x/my-repo|fix the parser today" ]
+}

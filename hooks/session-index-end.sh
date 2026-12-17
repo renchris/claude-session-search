@@ -44,7 +44,11 @@ elif [ -n "$CWD" ]; then
 fi
 
 # Derive project path from cwd; without one, from the cwd the transcript recorded, then from the
-# row already indexed. Decoding the directory name turns every dash into a slash, so it comes last.
+# row already indexed. Decoding the directory name turns every dash into a slash, so it comes last,
+# and the row is then written as 'transcript', the source whose path the upsert ranks as decoded:
+# under 'sessions-index' it would outrank every cwd recorded before or after it. The row lookup reads
+# recorded paths only, for the same reason.
+PATH_SOURCE=sessions-index
 PROJECT_PATH="${CWD:-}"
 if [ -z "$PROJECT_PATH" ] && [ -n "$TRANSCRIPT_PATH" ] && [ -f "$TRANSCRIPT_PATH" ]; then
     # jq picks the first match itself, so a cwd holding a newline arrives whole.
@@ -52,9 +56,10 @@ if [ -z "$PROJECT_PATH" ] && [ -n "$TRANSCRIPT_PATH" ] && [ -f "$TRANSCRIPT_PATH
         jq -rRn 'first(inputs | fromjson? | (.cwd? // empty) | strings | select(length > 0))' 2>/dev/null || true)
 fi
 if [ -z "$PROJECT_PATH" ]; then
-    PROJECT_PATH=$(session_index_sql "SELECT project_path FROM sessions WHERE session_id = '$(echo "$SESSION_ID" | sed "s/'/''/g")' AND project_path NOT IN ('', 'unknown') LIMIT 1;" 2>/dev/null || true)
+    PROJECT_PATH=$(session_index_sql "SELECT project_path FROM sessions WHERE session_id = '$(echo "$SESSION_ID" | sed "s/'/''/g")' AND project_path NOT IN ('', 'unknown') AND $(_session_index_path_kind sessions) = 20 LIMIT 1;" 2>/dev/null || true)
 fi
 if [ -z "$PROJECT_PATH" ] && [ -n "$PROJECT_DIR" ]; then
+    PATH_SOURCE=transcript
     dir_name=$(basename "$PROJECT_DIR")
     PROJECT_PATH=$(echo "$dir_name" | sed 's/^-/\//' | sed 's/-/\//g')
 fi
@@ -119,7 +124,7 @@ session_index_upsert_with_fts \
     "$MSG_COUNT" \
     "" \
     "$KEYWORDS" \
-    "sessions-index" \
+    "$PATH_SOURCE" \
     "$CONTEXT_TEXT" \
     "$ASSISTANT_TEXT" \
     "$FILES_CHANGED" \
